@@ -104,18 +104,20 @@ check('octaver off passes direct; Dry=1 matches', abs(rms_db(y0[SR:]) - rms_db(y
 # ---------------------------------------------------------------- compressor
 cb = dict(TONE=1.0, GATE=0, HIZ=0, AMP=0.0, CAB=0.0, DRIVE=0.1, OCT=0.0, BOOST=0.0)
 loud_soft = np.concatenate([tone(196, 1.0, 0.3, harm=(1, .3)), tone(196, 1.0, 0.02, harm=(1, .3))])
-c0, _ = run(loud_soft, dict(cb, COMPON=0.0)); c1, _ = run(loud_soft, dict(cb, COMPON=1.0, COMP=0.7))
-r0 = rms_db(c0[int(.5*SR):SR]) - rms_db(c0[int(1.5*SR):]); r1 = rms_db(c1[int(.5*SR):SR]) - rms_db(c1[int(1.5*SR):])
-check('compressor: reduces loud/soft dynamic range', r1 < r0 - 6, f'{r0:.1f} dB -> {r1:.1f} dB')
+c0, _ = run(loud_soft, dict(cb, COMPON=0.0)); c1, _ = run(loud_soft, dict(cb, COMPON=1.0, COMP=1.0))
+def rng(y): return rms_db(y[int(.5*SR):SR]) - rms_db(y[int(1.5*SR):])
+r0, r1 = rng(c0), rng(c1)
+check('compressor: fixed full compression reduces loud/soft dynamic range', r1 < r0 - 6, f'{r0:.1f} dB -> {r1:.1f} dB')
 check('compressor: output level stays sane', -40 < rms_db(c1[int(.5*SR):SR]) < 0, f'{rms_db(c1[int(.5*SR):SR]):.1f} dB')
-c2, _ = run(loud_soft, dict(cb, COMPON=0.0, COMP=1.0)); check('compressor off: knob has no effect (bit-exact)', np.array_equal(c0, c2))
-def comp_lvl(c_, lv):
+c2, _ = run(loud_soft, dict(cb, COMPON=0.0, COMP=1.0)); check('compressor off: Mix has no effect (bit-exact)', np.array_equal(c0, c2))
+c3, _ = run(loud_soft, dict(cb, COMPON=1.0, COMP=0.5)); r3 = rng(c3)
+check('compressor: Mix blends compressed with dry (50% sits between)', r1 < r3 < r0, f'{r0:.1f} / {r3:.1f} / {r1:.1f} dB')
+c4, _ = run(loud_soft, dict(cb, COMPON=1.0, COMP=0.0)); check('compressor: Mix 0 = dry signal', np.allclose(c4[SR // 4:], c0[SR // 4:], atol=2e-3))
+def comp_lvl(m_, lv):
     a_ = 10 ** (lv / 20) * 1.414; tt_ = np.arange(SR * 2) / SR
-    return rms_db(run((a_ * np.sin(2 * np.pi * 196 * tt_)).astype(np.float32), dict(cb, COMPON=1.0, COMP=c_))[0][SR:])
+    return rms_db(run((a_ * np.sin(2 * np.pi * 196 * tt_)).astype(np.float32), dict(cb, COMPON=1.0, COMP=m_))[0][SR:])
 d_ = [comp_lvl(1.0, lv) - comp_lvl(0.0, lv) for lv in (-20, -12, -6)]
-check('compressor: full Comp keeps the level at a normal playing level (-12 dB rms within 3 dB of Comp 0) and only squashes loud/soft by < 8 dB', abs(d_[1]) < 3 and all(abs(v) < 8 for v in d_), ' / '.join(f'{v:+.1f}' for v in d_) + ' dB')
-c3, _ = run(loud_soft, dict(cb, COMPON=1.0, COMP=0.2)); r3 = rms_db(c3[int(.5*SR):SR]) - rms_db(c3[int(1.5*SR):])
-check('compressor: more Comp = more squash', r1 < r3 < r0, f'{r0:.1f} / {r3:.1f} / {r1:.1f} dB')
+check('compressor: full Mix keeps the level at a normal playing level (-12 dB rms within 3 dB of dry)', abs(d_[1]) < 3 and all(abs(v) < 8 for v in d_), ' / '.join(f'{v:+.1f}' for v in d_) + ' dB')
 
 # ---------------------------------------------------------------- Fluff Drive pedal
 fb = dict(TONE=1.0, GATE=0, HIZ=0, AMP=0.0, CAB=0.0, OCT=0.0, BOOST=1.0, FGATE=0.0, FMIDPOS=0.5, FMID=0.0, FLOWB=0.0, FVOLT=0.0)

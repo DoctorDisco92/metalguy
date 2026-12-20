@@ -386,11 +386,11 @@ struct Comp
     void prepare(float sr)
     {
         env = 0.f; gain = 1.f; aAtk = opCoef(1.2f, sr); aRel = opCoef(170.f, sr); aG = opCoef(6.f, sr);
-        amt.init(0.5f, 20.f, sr); on.init(0.f, 12.f, sr);
+        amt.init(1.f, 20.f, sr); on.init(0.f, 12.f, sr);
     }
     inline float run(float x)
     {
-        const float o = on.tick(), c = amt.tick();
+        const float o = on.tick(), m = amt.tick(), c = 1.f;   // fixed at full compression; amt is the wet/dry mix
         if (o < 0.0005f && on.t < 0.5f) return x;
         const float a = fabs_(x);
         env += (a > env ? aAtk : aRel) * (a - env);
@@ -402,7 +402,7 @@ struct Comp
         else gr = k * (over + 3.f) * (over + 3.f) * (1.f / 12.f);
         const float g = dB2g(k * (-10.f - thr) - gr);   // make-up: a normal playing level (peak about -10 dBFS) keeps its level at any setting
         gain += aG * (g - gain);
-        return x + (x * gain - x) * o;
+        return x + (x * gain - x) * o * m;
     }
 };
 
@@ -900,7 +900,7 @@ const ParamSpec kSpec[P_COUNT] = {
     { "Voltage", "", K_CHOICE, 0, 1, 0, 2, kVoltN, 0 },
     { "Boost Gate", "", K_CHOICE, 0, 2, 0, 3, kFGateN, 0 },
     { "Compressor", "", K_BOOL, 0, 1, 0, 0, 0, 0 },
-    { "Comp", "%", K_FLOAT, 0, 100, 50, 0, 0, 0 },
+    { "Comp Mix", "%", K_FLOAT, 0, 100, 100, 0, 0, 0 },
     { "Octaver", "", K_BOOL, 0, 1, 0, 0, 0, 0 },
     { "Oct Mode", "", K_CHOICE, 0, 1, 0, 2, kOModeN, 0 },
     { "Oct Down", "%", K_FLOAT, 0, 100, 60, 0, 0, 0 },
@@ -1133,9 +1133,9 @@ void loadProgram(Engine& e, int idx)
     switch (idx)
     {
         case 0: S(P_TONE, 0); S(P_BOOST, 1); S(P_FDRIVE, 20); S(P_FLEVEL, 4); S(P_FMID, 45); break;
-        case 1: S(P_TONE, 0); S(P_CUT, 1); S(P_COMPON, 1); S(P_COMP, 30); S(P_REV, 1); S(P_RMODE, 0); S(P_RMIX, 20); S(P_BOOST, 1); S(P_FDRIVE, 15); S(P_FLEVEL, 2); S(P_FTONE, 60);
+        case 1: S(P_TONE, 0); S(P_CUT, 1); S(P_COMPON, 1); S(P_COMP, 100); S(P_REV, 1); S(P_RMODE, 0); S(P_RMIX, 20); S(P_BOOST, 1); S(P_FDRIVE, 15); S(P_FLEVEL, 2); S(P_FTONE, 60);
                 S(P_RAD, 1); S(P_RADMIX, 35); S(P_DLY, 1); S(P_DMIX, 24); S(P_HALO, 60); break;
-        case 2: S(P_TONE, 1); S(P_COMPON, 1); S(P_COMP, 55); S(P_REV, 1); S(P_RMODE, 2); S(P_RMIX, 28); S(P_RAD, 1); S(P_RADMIX, 55); S(P_DLY, 1); S(P_DMIX, 18); break;
+        case 2: S(P_TONE, 1); S(P_COMPON, 1); S(P_COMP, 100); S(P_REV, 1); S(P_RMODE, 2); S(P_RMIX, 28); S(P_RAD, 1); S(P_RADMIX, 55); S(P_DLY, 1); S(P_DMIX, 18); break;
         case 3: S(P_TONE, 0); S(P_CUT, 1); S(P_OCT, 1); S(P_OMODE, 0); S(P_OCT1, 65); S(P_OCTUP, 25); S(P_BOOST, 1); break;
     }
     e.syncShared();
@@ -1236,7 +1236,7 @@ iptr dispatch(AEffect* a, i32 op, i32 index, iptr value, void* ptr, float opt)
         case effGetEffectName: cpy(s, "MetalGuy", 32); return 1;
         case effGetProductString: cpy(s, "MetalGuy", 32); return 1;
         case effGetVendorString: cpy(s, "Doctor Disco", 64); return 1;
-        case effGetVendorVersion: return 1700;
+        case effGetVendorVersion: return 1800;
         case effGetTailSize: return 0;
         case effGetVstVersion: return 2400;
         case effStartProcess: case effStopProcess: return 0;
@@ -1266,7 +1266,7 @@ MD_EXPORT AEffect* VSTPluginMain(HostCallback cb)
     f.setParameter = setParam; f.getParameter = getParam;
     f.numPrograms = kNumPrograms; f.numParams = P_COUNT; f.numInputs = 2; f.numOutputs = 2;
     f.flags = effFlagsCanReplacing; f.initialDelay = e.gate.lookN;
-    f.object = inst; f.uniqueID = 0x44644d67; f.version = 1700;
+    f.object = inst; f.uniqueID = 0x44644d67; f.version = 1800;
     f.processReplacing = procRep; f.processDoubleReplacing = 0;
     return &f;
 }

@@ -28,7 +28,7 @@ def S(label, key, opts, x, y):      # switch group: caption, parameter key, opti
 
 PEDALS = {
     'comp': dict(x=4, w=228, title='COMP', theme='orange', foot='COMPON',
-                 knobs=[K('COMP', 'COMP', 114, 190)], switches=[]),
+                 knobs=[K('MIX', 'COMP', 114, 190)], switches=[]),
     'boost': dict(x=248, w=500, title='BOOST', theme='green', foot='BOOST',
                   knobs=[K('DRIVE', 'FDRIVE', 70, 106), K('TONE', 'FTONE', 190, 106), K('LEVEL', 'FLEVEL', 310, 106), K('MID', 'FMID', 430, 106)],
                   switches=[S('MID ENHANCE', 'FMIDPOS', ('pre', 'off', 'post'), 36, 252), S('LOW', 'FLOWB', ('classic', 'lowb'), 268, 252),
