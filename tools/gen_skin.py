@@ -81,7 +81,7 @@ def spaced_mask(text, fnt, spacing, size):
     return m, widths, total
 
 
-def stamped(text, size, fs=42, spacing=7, on=False, led=True, align='center'):
+def stamped(text, size, fs=42, spacing=7, on=False, led=True, align='center', glow_rgb=(255, 30, 45)):
     """Embossed vinyl-label lettering, like a Dymo strip on leather."""
     w, h = size
     fnt = font('label', fs)
@@ -96,7 +96,7 @@ def stamped(text, size, fs=42, spacing=7, on=False, led=True, align='center'):
     out = Image.new('RGBA', (w, h), (0, 0, 0, 0))
     if on:
         glow = m.filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.GaussianBlur(7))
-        g = Image.new('RGBA', (w, h), (255, 30, 45, 0)); g.putalpha(glow.point(lambda v: int(v * 0.95)))
+        g = Image.new('RGBA', (w, h), tuple(glow_rgb) + (0,)); g.putalpha(glow.point(lambda v: int(v * 0.95)))
         out = Image.alpha_composite(out, g)
     sh = m.filter(ImageFilter.GaussianBlur(2.2)); sh = ImageChops.offset(sh, 3, 4)
     s = Image.new('RGBA', (w, h), (0, 0, 0, 0)); s.putalpha(sh.point(lambda v: int(v * 0.75)))
@@ -386,6 +386,14 @@ def pedal_foot(on):
     return out
 
 
+def agg_plate():
+    a = PD.AGG; w, h = a['w'], a['h']; SS = 2
+    img = Image.new('RGBA', (w * SS, h * SS), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
+    d.rounded_rectangle((0, 0, w * SS - 1, h * SS - 1), radius=14 * SS, fill=(14, 14, 17, 255), outline=(110, 112, 120, 255), width=3 * SS)
+    ctext(d, w * SS / 2, 5 * SS, 'AGGRESSION', pfont(13 * SS), (205, 210, 222), 2 * SS)
+    return img.resize((w, h), Image.LANCZOS)
+
+
 def amp_strip():
     st = PD.STRIP; w, h = st['w'], st['h']; SS = 2
     img = Image.new('RGBA', (w * SS, h * SS), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
@@ -445,6 +453,10 @@ def build(outdir):
     for key, txt, _ in PD.STRIP_TOGGLES:
         for on in (False, True):
             save(stamped(txt, (150, 36), fs=20, spacing=3, on=on), outdir, f'pt_{key}_{"on" if on else "off"}.png')
+    for key, txt, gl in (('off', 'OFF', (255, 30, 45)), ('green', 'GREEN', (40, 255, 90)), ('blue', 'BLUE', (60, 120, 255)), ('red', 'RED', (255, 30, 45))):
+        for on in (False, True):
+            save(stamped(txt, (PD.AGG['bw'], PD.AGG['bh']), fs=17, spacing=2, on=on, led=False, glow_rgb=gl), outdir, f'pa_{key}_{"on" if on else "off"}.png')
+    save(agg_plate(), outdir, 'aggplate.png')
     for on in (False, True):
         save(pedal_foot(on), outdir, f'pfoot_{"on" if on else "off"}.png')
     for key in PD.PEDALS:

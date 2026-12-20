@@ -400,7 +400,7 @@ struct Comp
         if (over <= -3.f) gr = 0.f;
         else if (over >= 3.f) gr = over * k;
         else gr = k * (over + 3.f) * (over + 3.f) * (1.f / 12.f);
-        const float g = dB2g(0.4f * (-thr) * k - gr);
+        const float g = dB2g(k * (-10.f - thr) - gr);   // make-up: a normal playing level (peak about -10 dBFS) keeps its level at any setting
         gain += aG * (g - gain);
         return x + (x * gain - x) * o;
     }
@@ -548,14 +548,14 @@ struct Cab
 struct Amp
 {
     Cab cab;
-    BQ inHp, preEq, mud, mid, bass, treb, cutPk, cutSh; bool cutOn;
+    BQ inHp, preEq, mud, mid, bass, treb, cutPk, cutSh, aggHp, aggFat; bool cutOn; int agg; float aggG, aggB, aggOut;
     OS4 os; BQ cHp[4]; OP cLp[4];   // gain stages run at 4x
     Smooth pre, ampM, cabM; int tone; float sr, env, aAtk, aRel;
 
     void prepare(float sr_)
     {
         sr = sr_;
-        inHp.init(); preEq.init(); mud.init(); mid.init(); bass.init(); treb.init(); cutPk.init(); cutSh.init(); cutOn = false; setCut(false); cab.init(sr);
+        inHp.init(); preEq.init(); mud.init(); mid.init(); bass.init(); treb.init(); cutPk.init(); cutSh.init(); aggHp.init(); aggFat.init(); cutOn = false; setCut(false); agg = 0; aggG = 1.f; aggB = 0.f; aggOut = 1.f; cab.init(sr);
         os.init(sr);
         env = 0.f; aAtk = opCoef(9.f, sr); aRel = opCoef(220.f, sr);
         for (int i = 0; i < 4; ++i) { cHp[i].init(); cLp[i].y = 0.f; cLp[i].a = 0.5f; }
@@ -567,6 +567,14 @@ struct Amp
         cutOn = on;
         cutPk.c = bqPeak(2100.f, 0.8f, on ? 5.5f : 0.f, sr);
         cutSh.c = bqHighShelf(4200.f, on ? 4.5f : 0.f, sr);
+    }
+    // Revv style AGGRESSION: 0 off, 1 GREEN (least saturation), 2 BLUE (tight), 3 RED (most and fattest saturation).
+    void setAgg(int a)
+    {
+        agg = a; aggG = 1.f; aggB = 0.f; aggOut = 1.f;
+        if (a == 1) { aggG = 0.6f; aggOut = 1.12f; }
+        else if (a == 2) { aggG = 1.f; aggOut = 1.f; aggHp.c = bqHP(190.f, 0.7f, sr); }
+        else if (a == 3) { aggG = 1.5f; aggB = 0.04f; aggOut = 0.94f; aggFat.c = bqLowShelf(140.f, 3.f, sr); }
     }
     void setVoice(int t, float bassK, float midK, float trebK)
     {
@@ -584,23 +592,27 @@ struct Amp
     {
         const Voice& v = kVoice[tone]; const float xin = x;
         x = preEq.run(inHp.run(x)) * pre.tick();
+        if (agg == 2) x = aggHp.run(x);
         if (v.comp > 0.f)   // the X100's built-in squash
         {
             const float a = fabs_(x);
             env += (a > env ? aAtk : aRel) * (a - env);
             x *= 3.4f / (1.f + 16.f * env);
         }
-        float y = os.run(x, [this, &v](float s)
+        const float aG = aggG, aB = aggB;
+        float y = os.run(x, [this, &v, aG, aB](float s)
         {
             for (int k = 0; k < v.n; ++k)
             {
-                s = ftanh(s * v.g[k] + v.bias[k]) - ftanh(v.bias[k]);
+                s = ftanh(s * v.g[k] * aG + v.bias[k] + aB) - ftanh(v.bias[k] + aB);
                 s = cLp[k].run(cHp[k].run(s));
             }
             return s;
         });
         // tone stack + power amp + cabinet
         y = treb.run(bass.run(mid.run(mud.run(y))));
+        if (agg == 3) y = aggFat.run(y);
+        y *= aggOut;
         if (cutOn) y = cutSh.run(cutPk.run(y));
         { const float pk = v.pwr * v.pwrK; y = ftanh(y * pk) * (1.f / pk); }
         const float yc = cab.run(y);
@@ -611,28 +623,35 @@ struct Amp
 };
 
 // ===========================================================================
-// RAD chorus - lush stereo BBD-style chorus (the Rockman signature)
+// Chorus after the Rockman X100 / Stereo Chorus: a single MN3007 style bucket
+// brigade line, about 20 ms nominal delay swept between roughly 17 and 23 ms,
+// band-limited by the BBD's anti-aliasing and reconstruction filters, with a
+// triangle LFO on the clock. The stereo image comes from mixing the same wet
+// signal into the two outputs at different levels (the X100 does it with a
+// 39k and a 220k resistor), not from two modulated lines. Model, not a capture:
+// the LFO rate and the filter corners are estimates.
 // ===========================================================================
 struct Chorus
 {
-    DL<2048> d[2]; OP lp[2]; float ph; Smooth mix;
-    float base;
+    DL<4096> d; OP lpIn[2], lpOut[2]; float ph; Smooth mix;
     void prepare(float sr)
     {
-        d[0].clear(); d[1].clear(); lp[0].y = lp[1].y = 0.f; lp[0].set(6800.f, sr); lp[1].set(6800.f, sr);
-        ph = 0.f; mix.init(0.f, 20.f, sr); base = 0.0105f * sr;
+        d.clear();
+        for (int i = 0; i < 2; ++i) { lpIn[i].y = lpOut[i].y = 0.f; lpIn[i].set(6200.f, sr); lpOut[i].set(5600.f, sr); }
+        ph = 0.f; mix.init(0.f, 20.f, sr);
     }
     inline void run(float x, float& L, float& R, float rate, float depth, float sr, float mixT)
     {
         mix.t = mixT; const float m = mix.tick();
-        d[0].push(x); d[1].push(x);
+        d.push(lpIn[1].run(lpIn[0].run(x)));
         ph += rate / sr; if (ph >= 1.f) ph -= 1.f;
-        const float lfo = sin2pi(ph);
-        const float dep = (0.0008f + depth * 0.0034f) * sr;
-        const float wl = lp[0].run(d[0].tap(base + dep * lfo));
-        const float wr = lp[1].run(d[1].tap(base - dep * lfo));
-        const float dry = x * (1.f - m * 0.5f);
-        L = dry + wl * m; R = dry + wr * m;
+        const float tri = ph < 0.5f ? 4.f * ph - 1.f : 3.f - 4.f * ph;          // -1..1
+        const float dev = depth * 2.f * 0.003f;                                   // +-3 ms at the default depth (55 %: +-3.3 ms)
+        float w = lpOut[1].run(lpOut[0].run(d.tap((0.0182f + dev * tri) * sr)));
+        w = ftanh(w * 1.3f) * (1.f / 1.3f);                                       // the companded BBD's mild saturation
+        const float dry = x * (1.f - 0.3f * m);
+        L = dry + w * m;
+        R = dry + w * m * 0.18f;                                                  // 39k : 220k offset mix
     }
 };
 
@@ -818,6 +837,7 @@ enum Param
     P_OCT, P_OMODE, P_OCT1, P_OCTUP, P_ODIR, P_ORDIST, P_ORTONE, P_ORLVL, P_ORGATE,
     P_DLY, P_DTIME, P_DFB, P_HALO, P_DMIX,
     P_REV, P_RMODE, P_RMIX, P_RDECAY, P_RTONE, P_RMOD, P_RHPF, P_RPRE,
+    P_AGG,                       // DIRTY only: Revv style AGGRESSION switch (OFF, GREEN, BLUE, RED)
     P_COUNT
 };
 const int kAmps = 2;
@@ -827,6 +847,7 @@ enum Kind { K_FLOAT, K_LOG, K_CHOICE, K_BOOL };
 struct ParamSpec { const char* name; const char* unit; int kind; float lo, hi, def; int n; const char* const* names; int dec; };
 
 const char* const kToneN[]  = { "DIRTY", "CLEAN" };
+const char* const kAggN[] = { "OFF", "GREEN", "BLUE", "RED" };
 const char* const kRModeN[] = { "NOCTURNE", "PLATE", "SPRING" };
 const char* const kOModeN[] = { "POLY", "RAGE" };
 // Picture shown in the middle of the AMP page: 0 = blank (the static pose of the selected amp shows),
@@ -840,9 +861,9 @@ const char* const kFGateN[] = { "OFF", "LOW", "HIGH" };
 const ParamSpec kSpec[P_COUNT] = {
     { "Tone", "", K_CHOICE, 0, 1, 0, 2, kToneN, 0 },
     { "Rad", "", K_BOOL, 0, 1, 0, 0, 0, 0 },
-    { "Rad Mix", "%", K_FLOAT, 0, 100, 50, 0, 0, 0 },
-    { "Rad Rate", "Hz", K_FLOAT, 0.1f, 3.f, 0.65f, 0, 0, 2 },
-    { "Rad Depth", "%", K_FLOAT, 0, 100, 55, 0, 0, 0 },
+    { "Chorus Level", "%", K_FLOAT, 0, 100, 50, 0, 0, 0 },
+    { "Chorus Rate", "Hz", K_FLOAT, 0.1f, 3.f, 0.65f, 0, 0, 2 },
+    { "Chorus Depth", "%", K_FLOAT, 0, 100, 55, 0, 0, 0 },
     { "Gate", "", K_BOOL, 0, 1, 1, 0, 0, 0 },
     { "Animation", "", K_CHOICE, 0, 14, 0, 15, kFrameN, 0 },
     { "Amp", "", K_BOOL, 0, 1, 1, 0, 0, 0 },
@@ -902,6 +923,7 @@ const ParamSpec kSpec[P_COUNT] = {
     { "Space Mod", "%", K_FLOAT, 0, 100, 40, 0, 0, 0 },
     { "Space HPF", "Hz", K_LOG, 20, 800, 80, 0, 0, 0 },
     { "Space Pre-Delay", "ms", K_FLOAT, 0, 100, 12, 0, 0, 0 },
+    { "Aggression", "", K_CHOICE, 0, 3, 0, 4, kAggN, 0 },
 };
 static_assert(sizeof(kSpec) / sizeof(kSpec[0]) == P_COUNT, "spec/enum mismatch");
 
@@ -1008,6 +1030,7 @@ struct Engine
             cTone = (float)tone; cBass = bassK; cMid = midK; cTreb = trebK; amp.setVoice(tone, bassK, midK, trebK);
         }
         { const bool cut = tone == 0 && P(P_CUT) > 0.5f; if (cut != amp.cutOn) amp.setCut(cut); }
+        { const int ag = tone == 0 ? (int)P(P_AGG) : 0; if (ag != amp.agg) amp.setAgg(ag); }
         fluff.set(pv[P_FDRIVE], pv[P_FTONE], P(P_FLEVEL), pv[P_FMID], (int)P(P_FMIDPOS), (int)P(P_FLOWB), (int)P(P_FVOLT), (int)P(P_FGATE));
         oct.orange.set(pv[P_ORDIST], pv[P_ORTONE], pv[P_ORLVL], pv[P_ORGATE]);
         // Hi-Z compensation: a line input loads the pickups (~10k), which rolls off the
@@ -1213,7 +1236,7 @@ iptr dispatch(AEffect* a, i32 op, i32 index, iptr value, void* ptr, float opt)
         case effGetEffectName: cpy(s, "MetalGuy", 32); return 1;
         case effGetProductString: cpy(s, "MetalGuy", 32); return 1;
         case effGetVendorString: cpy(s, "Doctor Disco", 64); return 1;
-        case effGetVendorVersion: return 1600;
+        case effGetVendorVersion: return 1700;
         case effGetTailSize: return 0;
         case effGetVstVersion: return 2400;
         case effStartProcess: case effStopProcess: return 0;
@@ -1243,7 +1266,7 @@ MD_EXPORT AEffect* VSTPluginMain(HostCallback cb)
     f.setParameter = setParam; f.getParameter = getParam;
     f.numPrograms = kNumPrograms; f.numParams = P_COUNT; f.numInputs = 2; f.numOutputs = 2;
     f.flags = effFlagsCanReplacing; f.initialDelay = e.gate.lookN;
-    f.object = inst; f.uniqueID = 0x44644d67; f.version = 1600;
+    f.object = inst; f.uniqueID = 0x44644d67; f.version = 1700;
     f.processReplacing = procRep; f.processDoubleReplacing = 0;
     return &f;
 }

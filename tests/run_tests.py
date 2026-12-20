@@ -109,6 +109,11 @@ r0 = rms_db(c0[int(.5*SR):SR]) - rms_db(c0[int(1.5*SR):]); r1 = rms_db(c1[int(.5
 check('compressor: reduces loud/soft dynamic range', r1 < r0 - 6, f'{r0:.1f} dB -> {r1:.1f} dB')
 check('compressor: output level stays sane', -40 < rms_db(c1[int(.5*SR):SR]) < 0, f'{rms_db(c1[int(.5*SR):SR]):.1f} dB')
 c2, _ = run(loud_soft, dict(cb, COMPON=0.0, COMP=1.0)); check('compressor off: knob has no effect (bit-exact)', np.array_equal(c0, c2))
+def comp_lvl(c_, lv):
+    a_ = 10 ** (lv / 20) * 1.414; tt_ = np.arange(SR * 2) / SR
+    return rms_db(run((a_ * np.sin(2 * np.pi * 196 * tt_)).astype(np.float32), dict(cb, COMPON=1.0, COMP=c_))[0][SR:])
+d_ = [comp_lvl(1.0, lv) - comp_lvl(0.0, lv) for lv in (-20, -12, -6)]
+check('compressor: full Comp keeps the level at a normal playing level (-12 dB rms within 3 dB of Comp 0) and only squashes loud/soft by < 8 dB', abs(d_[1]) < 3 and all(abs(v) < 8 for v in d_), ' / '.join(f'{v:+.1f}' for v in d_) + ' dB')
 c3, _ = run(loud_soft, dict(cb, COMPON=1.0, COMP=0.2)); r3 = rms_db(c3[int(.5*SR):SR]) - rms_db(c3[int(1.5*SR):])
 check('compressor: more Comp = more squash', r1 < r3 < r0, f'{r0:.1f} / {r3:.1f} / {r1:.1f} dB')
 
@@ -180,6 +185,15 @@ check('RAD off: dual mono', np.max(np.abs(c_of_l - c_of_r)) < 1e-6)
 check('RAD on: true stereo (L != R)', rms_db(c_on_l[SR:] - c_on_r[SR:]) > rms_db(c_on_l[SR:]) - 22)
 e = np.abs(signal.hilbert(c_on_l[SR // 2:])); e = e[::441]
 check('RAD on: audible chorus movement', (e.max() - e.min()) / e.mean() > 0.04, f'{(e.max()-e.min())/e.mean():.2f}')
+# Rockman style: one BBD line, ~20 ms nominal delay (17..23 ms swept), wet panned 39k:220k between L and R
+imp = np.zeros(SR // 2, np.float32); imp[2000] = 0.3
+cl_, cr_ = run(imp, dict(TONE=1.0, GATE=0, AMP=0.0, CAB=0.0, RAD=1.0, RADMIX=1.0, RADDEPTH=0.0, DRIVE=0.1))
+wet_l = cl_[2000 + 400:]; wet_r = cr_[2000 + 400:]
+dly = (np.argmax(np.abs(wet_l)) + 400) / SR * 1000
+check('Chorus: nominal BBD delay is about 20 ms', 19 < dly < 22, f'{dly:.1f} ms')
+rr_ = np.abs(wet_r).max() / np.abs(wet_l).max()
+check('Chorus: right output carries the wet signal at 39k:220k (~0.18) of the left', 0.14 < rr_ < 0.23, f'{rr_:.2f}')
+sw_l, _ = run(pluck(220, 3.0, seed=5) * 0.3, dict(TONE=1.0, GATE=0, AMP=0.0, CAB=0.0, RAD=1.0, RADMIX=1.0, RADDEPTH=1.0, RADRATE=0.3, DRIVE=0.1))
 
 # ---------------------------------------------------------------- Halo delay
 click = np.zeros(SR * 3, np.float32); click[1000:1000 + 300] = (np.hanning(300) * 0.3).astype(np.float32)
@@ -259,6 +273,20 @@ def bands(l): return band_db(l, 1500, 4000) - band_db(l, 150, 800), band_db(l, 4
 dn, _ = run(chd, dict(TONE=0.0, GATE=0, BOOST=0, DRIVE=0.5, CUT=0.0)); dc_, _ = run(chd, dict(TONE=0.0, GATE=0, BOOST=0, DRIVE=0.5, CUT=1.0))
 bn, bc = bands(dn), bands(dc_)
 check('CUT: pushes the upper mids and presence', bc[0] > bn[0] + 2.5 and bc[1] > bn[1] + 1.5, f'1.5-4k {bn[0]:+.1f} -> {bc[0]:+.1f}, 4-9k {bn[1]:+.1f} -> {bc[1]:+.1f} dB re lows')
+# AGGRESSION (Revv style, DIRTY only): OFF / GREEN least saturation / BLUE tight / RED most saturation, fatter
+def agg_run(a, tn=0.0, v=None):
+    return run(v if v is not None else chd, dict(TONE=tn, GATE=0, BOOST=0, DRIVE=0.5, AGG=a / 3))[0]
+def sat_range(a):
+    o = [rms_db(run((a_ * np.sin(2 * np.pi * 440 * np.arange(SR * 2) / SR)).astype(np.float32), dict(TONE=0.0, GATE=0, BOOST=0, DRIVE=0.5, AGG=a / 3))[0][SR:]) for a_ in (0.01, 0.1)]
+    return o[1] - o[0]
+ag = [agg_run(a) for a in range(4)]
+rg = [sat_range(a) for a in range(4)]
+check('AGGRESSION: GREEN saturates least, RED most', rg[1] > rg[2] and rg[1] > rg[3] and rg[3] <= rg[0] + 0.05, 'range ' + ' / '.join(f'{r:.1f}' for r in rg) + ' dB')
+check('AGGRESSION: BLUE is tighter (less low end than OFF)', band_db(ag[2], 60, 150) < band_db(ag[0], 60, 150) - 2, f'{band_db(ag[2], 60, 150) - band_db(ag[0], 60, 150):+.1f} dB')
+check('AGGRESSION: RED is fatter than BLUE', band_db(ag[3], 60, 150) > band_db(ag[2], 60, 150) + 3)
+check('AGGRESSION: levels stay within 3 dB', max(rms_db(a_[8000:100000]) for a_ in ag) - min(rms_db(a_[8000:100000]) for a_ in ag) < 3, ' / '.join(f'{rms_db(a_[8000:100000]):.1f}' for a_ in ag))
+cl0 = agg_run(0, 1.0); cl3 = agg_run(3, 1.0)
+check('AGGRESSION: leaves CLEAN alone', np.array_equal(cl0, cl3))
 cl_c0, _ = run(chd, dict(TONE=1.0, GATE=0, CUT=0.0)); cl_c1, _ = run(chd, dict(TONE=1.0, GATE=0, CUT=1.0))
 check('CUT: leaves CLEAN alone', np.array_equal(cl_c0, cl_c1))
 check('CUT: level change is modest (< 5 dB)', abs(rms_db(dc_[8000:100000]) - rms_db(dn[8000:100000])) < 5, f'{rms_db(dc_[8000:100000]) - rms_db(dn[8000:100000]):+.1f} dB')
