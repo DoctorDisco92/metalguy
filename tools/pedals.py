@@ -54,3 +54,6 @@ STRIP_TOGGLES = (('amp', 'AMP', 'AMP'), ('cab', 'CAB', 'CAB'), ('gate', 'GATE', 
 STRIP_KNOBS = (('DRIVE', 'DRIVE'), ('BASS', 'BASS'), ('MID', 'MID'), ('TREBLE', 'TREB'), ('VOLUME', 'VOL'),
                ('GATE THR', 'GTHR'), ('IN GAIN', 'INGAIN'), ('HI-Z AMT', 'HIZAMT'))
 SK_CELL = 85
+
+# Aggression switch (DIRTY only): a small plate to the right of the logo on the AMP page
+AGG = dict(x=812, y=338, w=172, h=84, bw=78, bh=28)

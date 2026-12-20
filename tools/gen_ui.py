@@ -186,6 +186,10 @@ def build():
         for k in range(count):
             amp.append(button(f"frame {amp_name[0]}{k}", '', (fx, fy, fw, fh), P['FRAME'], first + k, 15,
                               on=f"fig_{amp_name}_{k}.png", off='anim_blank.png', hw=False))
+    ag = PD.AGG
+    amp.append(image('agg plate', 'aggplate.png', (ag['x'], ag['y'], ag['w'], ag['h'])))
+    for i, n in enumerate(('off', 'green', 'blue', 'red')):
+        amp.append(button(f"agg {n}", f"pa_{n}", (ag['x'] + 6 + (i % 2) * (ag['bw'] + 4), ag['y'] + 24 + (i // 2) * 29, ag['bw'], ag['bh']), P['AGG'], i, 4))
     # amp control strip on the plate under the logo
     st = PD.STRIP
     amp.append(image('amp strip', 'ampstrip.png', (st['x'], st['y'], st['w'], st['h'])))

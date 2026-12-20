@@ -33,7 +33,7 @@ for tab in t['tabs']:
                    or nm in ('tone ' + AMP, 'foot ' + AMP, 'frame %s%d' % (AMP[0], FRAME))
                    or nm in ('amp', 'cab', 'hiz', 'gate', 'comp', 'oct', 'boost', 'rad', 'delay', 'reverb') or (nm == 'cut' and AMP == 'dirty'))
             if nm.endswith(' on-off') and nm.split()[0] in OFF_PEDALS: sel = False
-            if gn > 1 and not nm.startswith(('tone', 'foot', 'frame', 'pose')): sel = gid == (1 if 'mode' in nm and 'space' in nm else 0)
+            if gn > 1 and not nm.startswith(('tone', 'foot', 'frame', 'pose')): sel = gid == (3 if nm.startswith('agg') else 1 if 'mode' in nm and 'space' in nm else 0)
             if nm.startswith('pose'): sel = False
             put(dd['onImage'] if sel else dd['offImage'])
         elif ty in ('knobWithFocus', 'knobCompact', 'knobPedal', 'knobAmp'):
