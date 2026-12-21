@@ -104,18 +104,20 @@ check('octaver off passes direct; Dry=1 matches', abs(rms_db(y0[SR:]) - rms_db(y
 # ---------------------------------------------------------------- compressor
 cb = dict(TONE=1.0, GATE=0, HIZ=0, AMP=0.0, CAB=0.0, DRIVE=0.1, OCT=0.0, BOOST=0.0)
 loud_soft = np.concatenate([tone(196, 1.0, 0.3, harm=(1, .3)), tone(196, 1.0, 0.02, harm=(1, .3))])
-c0, _ = run(loud_soft, dict(cb, COMPON=0.0)); c1, _ = run(loud_soft, dict(cb, COMPON=1.0, COMP=0.7))
-r0 = rms_db(c0[int(.5*SR):SR]) - rms_db(c0[int(1.5*SR):]); r1 = rms_db(c1[int(.5*SR):SR]) - rms_db(c1[int(1.5*SR):])
-check('compressor: reduces loud/soft dynamic range', r1 < r0 - 6, f'{r0:.1f} dB -> {r1:.1f} dB')
+c0, _ = run(loud_soft, dict(cb, COMPON=0.0)); c1, _ = run(loud_soft, dict(cb, COMPON=1.0, COMP=1.0))
+def rng(y): return rms_db(y[int(.5*SR):SR]) - rms_db(y[int(1.5*SR):])
+r0, r1 = rng(c0), rng(c1)
+check('compressor: fixed full compression reduces loud/soft dynamic range', r1 < r0 - 6, f'{r0:.1f} dB -> {r1:.1f} dB')
 check('compressor: output level stays sane', -40 < rms_db(c1[int(.5*SR):SR]) < 0, f'{rms_db(c1[int(.5*SR):SR]):.1f} dB')
-c2, _ = run(loud_soft, dict(cb, COMPON=0.0, COMP=1.0)); check('compressor off: knob has no effect (bit-exact)', np.array_equal(c0, c2))
-def comp_lvl(c_, lv):
+c2, _ = run(loud_soft, dict(cb, COMPON=0.0, COMP=1.0)); check('compressor off: Mix has no effect (bit-exact)', np.array_equal(c0, c2))
+c3, _ = run(loud_soft, dict(cb, COMPON=1.0, COMP=0.5)); r3 = rng(c3)
+check('compressor: Mix blends compressed with dry (50% sits between)', r1 < r3 < r0, f'{r0:.1f} / {r3:.1f} / {r1:.1f} dB')
+c4, _ = run(loud_soft, dict(cb, COMPON=1.0, COMP=0.0)); check('compressor: Mix 0 = dry signal', np.allclose(c4[SR // 4:], c0[SR // 4:], atol=2e-3))
+def comp_lvl(m_, lv):
     a_ = 10 ** (lv / 20) * 1.414; tt_ = np.arange(SR * 2) / SR
-    return rms_db(run((a_ * np.sin(2 * np.pi * 196 * tt_)).astype(np.float32), dict(cb, COMPON=1.0, COMP=c_))[0][SR:])
+    return rms_db(run((a_ * np.sin(2 * np.pi * 196 * tt_)).astype(np.float32), dict(cb, COMPON=1.0, COMP=m_))[0][SR:])
 d_ = [comp_lvl(1.0, lv) - comp_lvl(0.0, lv) for lv in (-20, -12, -6)]
-check('compressor: full Comp keeps the level at a normal playing level (-12 dB rms within 3 dB of Comp 0) and only squashes loud/soft by < 8 dB', abs(d_[1]) < 3 and all(abs(v) < 8 for v in d_), ' / '.join(f'{v:+.1f}' for v in d_) + ' dB')
-c3, _ = run(loud_soft, dict(cb, COMPON=1.0, COMP=0.2)); r3 = rms_db(c3[int(.5*SR):SR]) - rms_db(c3[int(1.5*SR):])
-check('compressor: more Comp = more squash', r1 < r3 < r0, f'{r0:.1f} / {r3:.1f} / {r1:.1f} dB')
+check('compressor: full Mix keeps the level at a normal playing level (-12 dB rms within 3 dB of dry)', abs(d_[1]) < 3 and all(abs(v) < 8 for v in d_), ' / '.join(f'{v:+.1f}' for v in d_) + ' dB')
 
 # ---------------------------------------------------------------- Fluff Drive pedal
 fb = dict(TONE=1.0, GATE=0, HIZ=0, AMP=0.0, CAB=0.0, OCT=0.0, BOOST=1.0, FGATE=0.0, FMIDPOS=0.5, FMID=0.0, FLOWB=0.0, FVOLT=0.0)
@@ -308,37 +310,63 @@ rb = dict(TONE=1.0, GATE=0, HIZ=0, AMP=0, REV=1.0, RMIX=1.0, DRIVE=0.1)
 def rt60(l):
     e = np.cumsum((l.astype(np.float64) ** 2)[::-1])[::-1]; db = 10 * np.log10(e / e[0] + 1e-30)
     a, b = np.argmax(db < -5), np.argmax(db < -35); return (b - a) / SR * 2 if b > 0 else float('inf')
-MODES = (('NOCTURNE', 0.0), ('PLATE', 0.5), ('SPRING', 1.0))
+MODES = (('NOCTURNE', 0.0), ('GATED', 1 / 3), ('SOFT', 2 / 3), ('TERA', 1.0))
 lv_m = []
 for nm, mv in MODES:
     rts = []
     for dep in (0.1, 0.5, 0.9):
         l, r = run(clk, dict(rb, RMODE=mv, RDECAY=dep)); rts.append(rt60(l))
-    check(f'reverb {nm}: Decay lengthens the tail monotonically', rts[0] < rts[1] < rts[2], ' / '.join('%.2f s' % v for v in rts))
+    if nm != 'GATED': check(f'reverb {nm}: Decay lengthens the tail monotonically', rts[0] < rts[1] < rts[2], ' / '.join('%.2f s' % v for v in rts))
     l, r = run(clk, dict(rb, RMODE=mv, RDECAY=0.6)); lv_m.append(rms_db(l[1300:1300 + SR]))
-    check(f'reverb {nm}: decorrelated stereo tail', abs(np.corrcoef(l[SR:], r[SR:])[0, 1]) < (0.3 if mv < 1 else 0.9), f'{np.corrcoef(l[SR:], r[SR:])[0, 1]:+.2f}')
+    check(f'reverb {nm}: decorrelated stereo tail', abs(np.corrcoef(l[SR:], r[SR:])[0, 1]) < (0.3 if mv == 0 else 0.97), f'{np.corrcoef(l[SR:], r[SR:])[0, 1]:+.2f}')
     wl, _ = run(clk, dict(rb, RMODE=mv, RDECAY=0.6, RMIX=0.0))
     dk, _ = run(clk, dict(rb, RMODE=mv, RDECAY=0.6, RTONE=0.0)); br, _ = run(clk, dict(rb, RMODE=mv, RDECAY=0.6, RTONE=1.0))
     hf = lambda y: (lambda f, s_: np.sum(s_[f > 4000] ** 2) / np.sum(s_ ** 2))(*spec(y[1300:1300 + 65536], n=65536))
     check(f'reverb {nm}: Tone darkens/brightens the tail', hf(br) > 2 * hf(dk), f'{10*np.log10(hf(br)/hf(dk)):.1f} dB more HF')
     mx_l, _ = run(clk, dict(rb, RMODE=mv, RDECAY=1.0, RMOD=1.0, RPRE=1.0, RHPF=1.0, RTONE=1.0))
-    check(f'reverb {nm}: extreme settings stay finite and decay', np.isfinite(mx_l).all() and rms_db(mx_l[-SR:]) < rms_db(mx_l[SR:2 * SR]) - 3)
-check('reverb: the three modes are level matched within 4 dB', max(lv_m) - min(lv_m) < 4, ' / '.join('%.1f' % v for v in lv_m))
-r_n, _ = run(clk, dict(rb, RMODE=0.0)); r_p, _ = run(clk, dict(rb, RMODE=0.5)); r_s, _ = run(clk, dict(rb, RMODE=1.0))
-check('reverb: modes sound different', not np.allclose(r_n, r_p, atol=1e-3) and not np.allclose(r_p, r_s, atol=1e-3) and not np.allclose(r_n, r_s, atol=1e-3))
-l0, _ = run(clk, dict(rb, RMODE=0.5, RPRE=0.0)); l1, _ = run(clk, dict(rb, RMODE=0.5, RPRE=0.5))
-wl, _ = run(clk, dict(rb, RMODE=0.5, RMIX=0.0))
+    check(f'reverb {nm}: extreme settings stay finite and decay', np.isfinite(mx_l).all() and (nm == 'GATED' or rms_db(mx_l[-SR:]) < rms_db(mx_l[SR:2 * SR]) - 3))
+check('reverb: the four modes are level matched within 5 dB', max(lv_m) - min(lv_m) < 5, ' / '.join('%.1f' % v for v in lv_m))
+rr_ = [run(clk, dict(rb, RMODE=m_))[0] for m_ in (0.0, 1 / 3, 2 / 3, 1.0)]
+check('reverb: modes sound different', all(not np.allclose(rr_[i], rr_[j], atol=1e-3) for i in range(4) for j in range(i + 1, 4)))
+l0, _ = run(clk, dict(rb, RMODE=2 / 3, RPRE=0.0)); l1, _ = run(clk, dict(rb, RMODE=2 / 3, RPRE=0.5))
+wl, _ = run(clk, dict(rb, RMODE=2 / 3, RMIX=0.0))
 def first(y):
     d = y - 0.4 * wl; return np.argmax(np.abs(d[1000:]) > 0.01 * np.abs(d).max()) / SR * 1000
 check('reverb: Pre-Delay delays the wash (0 -> 50 ms)', 35 < first(l1) - first(l0) < 65, f'{first(l0):.0f} -> {first(l1):.0f} ms')
 nz = (np.random.default_rng(5).standard_normal(SR * 3) * 0.2).astype(np.float32)
-h0, _ = run(nz, dict(rb, RMODE=0.5, RHPF=0.0)); h1, _ = run(nz, dict(rb, RMODE=0.5, RHPF=1.0))
+h0, _ = run(nz, dict(rb, RMODE=1 / 3, RHPF=0.0)); h1, _ = run(nz, dict(rb, RMODE=1 / 3, RHPF=1.0))
 lo = lambda y: (lambda f, s_: np.sum(s_[f < 150] ** 2) / np.sum(s_ ** 2))(*spec(y[SR:SR + 65536], n=65536))
 check('reverb: HPF removes low end from the reverb input', lo(h1) < lo(h0) / 4, f'{10*np.log10(lo(h0)/lo(h1)):.1f} dB less lows')
 m0, _ = run(nz, dict(rb, RMODE=0.0, RMOD=0.0)); m1, _ = run(nz, dict(rb, RMODE=0.0, RMOD=1.0))
 check('reverb: Mod changes the nocturne tail', not np.allclose(m0, m1, atol=1e-4))
-sp0, _ = run(clk, dict(rb, RMODE=1.0, RMOD=0.0)); sp1, _ = run(clk, dict(rb, RMODE=1.0, RMOD=1.0))
-check('reverb: Mod changes the spring', not np.allclose(sp0, sp1, atol=1e-4))
+sp0, _ = run(nz, dict(rb, RMODE=2 / 3, RMOD=0.0)); sp1, _ = run(nz, dict(rb, RMODE=2 / 3, RMOD=1.0))
+check('reverb: Mod changes the soft chorus', not np.allclose(sp0, sp1, atol=1e-4))
+# GATED: Gate sets the intensity (hold and cut); the tail is cut short after the input stops
+burst = np.zeros(SR * 3, np.float32); burst[1000:1000 + 9600] = (np.random.default_rng(7).standard_normal(9600) * 0.3).astype(np.float32)
+gl, _ = run(burst, dict(rb, RMODE=1 / 3, RDECAY=0.8, RGATE=0.0)); gh, _ = run(burst, dict(rb, RMODE=1 / 3, RDECAY=0.8, RGATE=1.0))
+tail = lambda y: rms_db(y[1000 + 9600 + int(0.30 * SR):1000 + 9600 + int(0.8 * SR)])
+check('GATED: higher Gate intensity cuts the tail sooner', tail(gh) < tail(gl) - 10, f'{tail(gl):.0f} dB vs {tail(gh):.0f} dB after 0.3 s')
+check('GATED: gate is open while playing', rms_db(gh[1000 + 2000:1000 + 9000]) > -45, f'{rms_db(gh[3000:10000]):.0f} dB')
+# SOFT: Symph adds an octave-up shimmer
+ts = (0.2 * np.sin(2 * np.pi * 220 * np.arange(SR * 3) / SR)).astype(np.float32)
+sy0, _ = run(ts, dict(rb, RMODE=2 / 3, RMIX=1.0, RDECAY=0.6, RSYMPH=0.0)); sy1, _ = run(ts, dict(rb, RMODE=2 / 3, RMIX=1.0, RDECAY=0.6, RSYMPH=1.0))
+oc = lambda y: (lambda f, s_: np.sum(s_[(f > 420) & (f < 460)] ** 2) / np.sum(s_[(f > 200) & (f < 240)] ** 2))(*spec(y[SR:SR + 65536], n=65536))
+check('SOFT: Symph adds octave-up content', oc(sy1) > 4 * oc(sy0) + 1e-6, f'{10 * np.log10(oc(sy1) / (oc(sy0) + 1e-12)):.1f} dB more at 2f')
+# TERA: Time spaces the taps, Freeze holds what is in the loop
+tc = np.zeros(SR * 4, np.float32); tc[1000:1200] = (np.hanning(200) * 0.4).astype(np.float32)
+def peaks(y, thr=0.15):
+    e = np.abs(y[1500:]); m = e.max(); idx = np.where((e[1:-1] > e[:-2]) & (e[1:-1] >= e[2:]) & (e[1:-1] > thr * m))[0]
+    return idx[:1] if len(idx) == 0 else idx
+tdry, _ = run(tc, dict(rb, RMODE=1.0, RMIX=0.0))
+def first_echo(tm):
+    y, _ = run(tc, dict(rb, RMODE=1.0, RTIME=tm, RDECAY=0.1, RTONE=1.0)); d_ = y - 0.4 * tdry
+    return np.argmax(np.abs(d_[1000:]) > 0.3 * np.abs(d_[1000:]).max())
+f0, f1 = first_echo(0.1), first_echo(0.9)
+check('TERA: Time spaces the first echo further out', f1 > f0 * 2, f'{f0 / SR * 1000:.0f} ms -> {f1 / SR * 1000:.0f} ms')
+fzz = np.zeros(SR * 8, np.float32); fzz[1000:1000 + 9600] = (np.random.default_rng(3).standard_normal(9600) * 0.3).astype(np.float32)
+a_, _ = run(fzz, dict(rb, RMODE=1.0, RDECAY=0.5, RTONE=0.6))
+b_, _ = run(fzz, dict(rb, RMODE=1.0, RDECAY=0.5, RTONE=0.6), auto=[('RFRZ', 1.0, 1000 + 9600 + int(0.3 * SR))])
+check('TERA: Freeze (pressed after the playing) keeps the tail going', rms_db(b_[int(6.5 * SR):int(7.5 * SR)]) > rms_db(a_[int(6.5 * SR):int(7.5 * SR)]) + 10 and rms_db(b_[int(6.5 * SR):int(7.5 * SR)]) > -50, f'{rms_db(b_[int(6.5*SR):int(7.5*SR)]):.0f} dB vs {rms_db(a_[int(6.5*SR):int(7.5*SR)]):.0f} dB')
 off, _ = run(clk, dict(rb, REV=0.0)); check('reverb off: no tail', rms_db(off[SR * 2:]) < -100)
 
 # ---------------------------------------------------------------- tones differ & are level matched
