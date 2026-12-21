@@ -310,7 +310,7 @@ rb = dict(TONE=1.0, GATE=0, HIZ=0, AMP=0, REV=1.0, RMIX=1.0, DRIVE=0.1)
 def rt60(l):
     e = np.cumsum((l.astype(np.float64) ** 2)[::-1])[::-1]; db = 10 * np.log10(e / e[0] + 1e-30)
     a, b = np.argmax(db < -5), np.argmax(db < -35); return (b - a) / SR * 2 if b > 0 else float('inf')
-MODES = (('NOCTURNE', 0.0), ('GATED', 1 / 3), ('SOFT', 2 / 3), ('TERA', 1.0))
+MODES = (('NOCTURNE', 0.0), ('GATED', 0.5), ('TERA', 1.0))
 lv_m = []
 for nm, mv in MODES:
     rts = []
@@ -325,44 +325,50 @@ for nm, mv in MODES:
     check(f'reverb {nm}: Tone darkens/brightens the tail', hf(br) > 2 * hf(dk), f'{10*np.log10(hf(br)/hf(dk)):.1f} dB more HF')
     mx_l, _ = run(clk, dict(rb, RMODE=mv, RDECAY=1.0, RMOD=1.0, RPRE=1.0, RHPF=1.0, RTONE=1.0))
     check(f'reverb {nm}: extreme settings stay finite and decay', np.isfinite(mx_l).all() and (nm == 'GATED' or rms_db(mx_l[-SR:]) < rms_db(mx_l[SR:2 * SR]) - 3))
-check('reverb: the four modes are level matched within 5 dB', max(lv_m) - min(lv_m) < 5, ' / '.join('%.1f' % v for v in lv_m))
-rr_ = [run(clk, dict(rb, RMODE=m_))[0] for m_ in (0.0, 1 / 3, 2 / 3, 1.0)]
-check('reverb: modes sound different', all(not np.allclose(rr_[i], rr_[j], atol=1e-3) for i in range(4) for j in range(i + 1, 4)))
-l0, _ = run(clk, dict(rb, RMODE=2 / 3, RPRE=0.0)); l1, _ = run(clk, dict(rb, RMODE=2 / 3, RPRE=0.5))
-wl, _ = run(clk, dict(rb, RMODE=2 / 3, RMIX=0.0))
+check('reverb: the three modes are level matched within 5 dB', max(lv_m) - min(lv_m) < 5, ' / '.join('%.1f' % v for v in lv_m))
+rr_ = [run(clk, dict(rb, RMODE=m_))[0] for m_ in (0.0, 0.5, 1.0)]
+check('reverb: modes sound different', all(not np.allclose(rr_[i], rr_[j], atol=1e-3) for i in range(3) for j in range(i + 1, 3)))
+l0, _ = run(clk, dict(rb, RMODE=0.5, RPRE=0.0)); l1, _ = run(clk, dict(rb, RMODE=0.5, RPRE=0.5))
+wl, _ = run(clk, dict(rb, RMODE=0.5, RMIX=0.0))
 def first(y):
     d = y - 0.4 * wl; return np.argmax(np.abs(d[1000:]) > 0.01 * np.abs(d).max()) / SR * 1000
 check('reverb: Pre-Delay delays the wash (0 -> 50 ms)', 35 < first(l1) - first(l0) < 65, f'{first(l0):.0f} -> {first(l1):.0f} ms')
 nz = (np.random.default_rng(5).standard_normal(SR * 3) * 0.2).astype(np.float32)
-h0, _ = run(nz, dict(rb, RMODE=1 / 3, RHPF=0.0)); h1, _ = run(nz, dict(rb, RMODE=1 / 3, RHPF=1.0))
+h0, _ = run(nz, dict(rb, RMODE=0.5, RHPF=0.0)); h1, _ = run(nz, dict(rb, RMODE=0.5, RHPF=1.0))
 lo = lambda y: (lambda f, s_: np.sum(s_[f < 150] ** 2) / np.sum(s_ ** 2))(*spec(y[SR:SR + 65536], n=65536))
 check('reverb: HPF removes low end from the reverb input', lo(h1) < lo(h0) / 4, f'{10*np.log10(lo(h0)/lo(h1)):.1f} dB less lows')
 m0, _ = run(nz, dict(rb, RMODE=0.0, RMOD=0.0)); m1, _ = run(nz, dict(rb, RMODE=0.0, RMOD=1.0))
 check('reverb: Mod changes the nocturne tail', not np.allclose(m0, m1, atol=1e-4))
-sp0, _ = run(nz, dict(rb, RMODE=2 / 3, RMOD=0.0)); sp1, _ = run(nz, dict(rb, RMODE=2 / 3, RMOD=1.0))
-check('reverb: Mod changes the soft chorus', not np.allclose(sp0, sp1, atol=1e-4))
 # GATED: Gate sets the intensity (hold and cut); the tail is cut short after the input stops
 burst = np.zeros(SR * 3, np.float32); burst[1000:1000 + 9600] = (np.random.default_rng(7).standard_normal(9600) * 0.3).astype(np.float32)
-gl, _ = run(burst, dict(rb, RMODE=1 / 3, RDECAY=0.8, RGATE=0.0)); gh, _ = run(burst, dict(rb, RMODE=1 / 3, RDECAY=0.8, RGATE=1.0))
+gl, _ = run(burst, dict(rb, RMODE=0.5, RDECAY=0.8, RGATE=0.0)); gh, _ = run(burst, dict(rb, RMODE=0.5, RDECAY=0.8, RGATE=1.0))
 tail = lambda y: rms_db(y[1000 + 9600 + int(0.30 * SR):1000 + 9600 + int(0.8 * SR)])
 check('GATED: higher Gate intensity cuts the tail sooner', tail(gh) < tail(gl) - 10, f'{tail(gl):.0f} dB vs {tail(gh):.0f} dB after 0.3 s')
+gz, _ = run(burst, dict(rb, RMODE=0.5, RDECAY=0.8, RGATE=0.0)); gp, _ = run(burst, dict(rb, RMODE=0.5, RDECAY=0.8, RGATE=0.01))
+check('GATED: Gate at 0 is a plain plate (tail rings on, gate out of the path)', tail(gz) > -50 and tail(gz) > tail(gh) + 20, f'{tail(gz):.0f} dB vs gated {tail(gh):.0f} dB')
+check('GATED: Gate at 0 is not simply a lighter gate', tail(gz) > tail(gp) + 3, f'{tail(gz):.0f} dB vs {tail(gp):.0f} dB at 1 %')
 check('GATED: gate is open while playing', rms_db(gh[1000 + 2000:1000 + 9000]) > -45, f'{rms_db(gh[3000:10000]):.0f} dB')
-# SOFT: Symph adds an octave-up shimmer
-ts = (0.2 * np.sin(2 * np.pi * 220 * np.arange(SR * 3) / SR)).astype(np.float32)
-sy0, _ = run(ts, dict(rb, RMODE=2 / 3, RMIX=1.0, RDECAY=0.6, RSYMPH=0.0)); sy1, _ = run(ts, dict(rb, RMODE=2 / 3, RMIX=1.0, RDECAY=0.6, RSYMPH=1.0))
-oc = lambda y: (lambda f, s_: np.sum(s_[(f > 420) & (f < 460)] ** 2) / np.sum(s_[(f > 200) & (f < 240)] ** 2))(*spec(y[SR:SR + 65536], n=65536))
-check('SOFT: Symph adds octave-up content', oc(sy1) > 4 * oc(sy0) + 1e-6, f'{10 * np.log10(oc(sy1) / (oc(sy0) + 1e-12)):.1f} dB more at 2f')
-# TERA: Time spaces the taps, Freeze holds what is in the loop
+# TERA: dispersion makes a pick come back as a falling chirp; Time (S-TIME) spreads it and lengthens the loop
 tc = np.zeros(SR * 4, np.float32); tc[1000:1200] = (np.hanning(200) * 0.4).astype(np.float32)
-def peaks(y, thr=0.15):
-    e = np.abs(y[1500:]); m = e.max(); idx = np.where((e[1:-1] > e[:-2]) & (e[1:-1] >= e[2:]) & (e[1:-1] > thr * m))[0]
-    return idx[:1] if len(idx) == 0 else idx
 tdry, _ = run(tc, dict(rb, RMODE=1.0, RMIX=0.0))
-def first_echo(tm):
-    y, _ = run(tc, dict(rb, RMODE=1.0, RTIME=tm, RDECAY=0.1, RTONE=1.0)); d_ = y - 0.4 * tdry
-    return np.argmax(np.abs(d_[1000:]) > 0.3 * np.abs(d_[1000:]).max())
-f0, f1 = first_echo(0.1), first_echo(0.9)
-check('TERA: Time spaces the first echo further out', f1 > f0 * 2, f'{f0 / SR * 1000:.0f} ms -> {f1 / SR * 1000:.0f} ms')
+def tera_wet(tm, dec=0.5):
+    y, _ = run(tc, dict(rb, RMODE=1.0, RTIME=tm, RDECAY=dec, RTONE=1.0, RPRE=0.0, RMOD=0.0)); return y - 0.4 * tdry
+cent = lambda y, a0, a1: (lambda f, s_: np.sum(f * s_) / (np.sum(s_) + 1e-12))(*spec(y[a0:a1], n=a1 - a0))
+w5 = tera_wet(0.9, 0.0); n0 = 1000 + int(0.08 * SR)
+env_ = np.abs(w5[n0:n0 + SR // 2]); t_on = n0 + np.argmax(env_ > 0.1 * env_.max())
+c_early, c_late = cent(w5, t_on, t_on + 1024), cent(w5, t_on + int(0.06 * SR), t_on + int(0.06 * SR) + 1024)
+check('TERA: a pick returns as a falling chirp (highs first, lows later)', c_early > 2 * c_late, f'{c_early:.0f} Hz early -> {c_late:.0f} Hz 60 ms later')
+def onset(y):
+    e = np.abs(y[1100:]); return np.argmax(e > 0.1 * e.max()) + 1100
+o0, o1 = onset(tera_wet(0.05)), onset(tera_wet(0.95))
+check('TERA: Time (S-TIME) pushes the effect further out', o1 > o0 + 0.05 * SR, f'{(o0-1000)/SR*1000:.0f} ms -> {(o1-1000)/SR*1000:.0f} ms')
+dens = lambda y: np.mean(np.abs(y[SR:2 * SR]) > 0.05 * np.abs(y).max())
+check('TERA: the tail is a dense wash, not discrete echoes', dens(tera_wet(0.9, 0.9)) > 0.5, f'{dens(tera_wet(0.9, 0.9)):.2f} of samples active')
+soft_p = (0.004 * np.sin(2 * np.pi * 220 * np.arange(SR * 3) / SR)).astype(np.float32); hard_p = soft_p * 7.5
+ws_, _ = run(soft_p, dict(rb, RMODE=1.0, RMIX=1.0)); wh_, _ = run(hard_p, dict(rb, RMODE=1.0, RMIX=1.0))
+ds_, _ = run(soft_p, dict(rb, RMODE=1.0, RMIX=0.0)); dh_, _ = run(hard_p, dict(rb, RMODE=1.0, RMIX=0.0))
+ws_, wh_ = ws_ - 0.4 * ds_, wh_ - 0.4 * dh_
+check('TERA: playing harder makes the effect more prominent (more than level alone)', rms_db(wh_[SR:]) - rms_db(ws_[SR:]) > 20 * np.log10(7.5) + 1.5, f'{rms_db(wh_[SR:]) - rms_db(ws_[SR:]):.1f} dB for {20*np.log10(7.5):.1f} dB more input')
 fzz = np.zeros(SR * 8, np.float32); fzz[1000:1000 + 9600] = (np.random.default_rng(3).standard_normal(9600) * 0.3).astype(np.float32)
 a_, _ = run(fzz, dict(rb, RMODE=1.0, RDECAY=0.5, RTONE=0.6))
 b_, _ = run(fzz, dict(rb, RMODE=1.0, RDECAY=0.5, RTONE=0.6), auto=[('RFRZ', 1.0, 1000 + 9600 + int(0.3 * SR))])
