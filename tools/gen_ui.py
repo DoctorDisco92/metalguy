@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from params import P
 import pedals as PD
 import rack as RK
+import head as HD
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 COLX = [23, 343, 663, 983]
@@ -129,8 +130,33 @@ def compact_def(defs):
     _knob_def(defs, 'knobPedal', PD.CELL_W, 112, '15 0 80 80', '0 84 110 26', 17.0)
     _knob_def(defs, 'knobRack', RK.CELL_W, 72, '17 0 48 48', '0 52 82 20', 14.0)
     _knob_def(defs, 'knobRackS', 70, 72, '11 0 48 48', '0 52 70 20', 13.0)
-    _knob_def(defs, 'knobAmp', PD.SK_CELL, 98, '14 0 56 56', '0 68 85 22', 15.0)
+    _knob_def(defs, 'knobHead', HD.CELL_W, HD.CELL_H, '14 0 84 84', '22 104 68 22', 14.0)
     return defs
+
+
+def head_page():
+    comps = [image('bg', 'headbg.png', (0, 0, 1280, 628))]
+    for i, (key, _t, x, y, w, h, _c, _f) in enumerate(HD.CHANNEL):
+        comps.append(button(f"tone {key}", f"hd_{key}", (x, y, w, h), P['TONE'], 1 if key == 'clean' else 0, 2))
+    for i, (key, _t, pa) in enumerate(HD.SWITCHES):
+        comps.append(button(f"switch {key}", f"hd_{key}", HD.switch_rect(i), P[pa]))
+    for i, (key, _t, x, _c) in enumerate(HD.AGG):
+        comps.append(button(f"agg {key}", f"hd_ag{key}", (x, HD.AGG_Y, HD.AGG_W, HD.AGG_H), P['AGG'], i, 4))
+    pos = {}
+    for (lab, key), cx in zip(HD.KNOBS, HD.KNOB_CX):
+        comps.append(comp(f"amp {lab.lower()}", 'knobHead', {"version": 1, "handleName": "Data"},
+                          (cx - HD.CELL_W // 2, HD.KNOB_CY - 42, HD.CELL_W, HD.CELL_H), remap=P[key], hw=True))
+        pos[key] = cx
+    return comps, pos
+
+
+def head_banks():
+    """Two Q-Link outlines: the left four and the right four knobs."""
+    out = []
+    for i in (0, 4):
+        x1, x2 = HD.KNOB_CX[i] - HD.CELL_W // 2, HD.KNOB_CX[i + 3] + HD.CELL_W // 2
+        out.append(f"{x1} {HD.KNOB_CY - 46} {x2 - x1} {HD.CELL_H + 4}")
+    return out
 
 
 def rack_page():
@@ -200,7 +226,8 @@ def pedal_banks(keys):
     return out
 
 
-# Q-Link banks of the FX RACK tab (max 4 per tab)
+# Q-Link banks of the AMP HEAD tab (left four and right four knobs) and of the FX RACK tab (max 4 per tab)
+HEAD_BANKS = [['INGAIN', 'GTHR', 'DRIVE', 'BASS'], ['MID', 'TREB', 'VOL', 'HIZAMT']]
 RACK_BANKS = [['FDRIVE', 'FTONE', 'FLEVEL', 'FMID'], ['DTIME', 'DMIX', 'DFB', 'HALO'], ['RTONE', 'RMIX', 'RDECAY', 'RMOD'], ['RADRATE', 'RADDEPTH', 'RADMIX']]
 
 
@@ -225,25 +252,13 @@ def build():
         for k in range(count):
             amp.append(button(f"frame {amp_name[0]}{k}", '', (fx, fy, fw, fh), P['FRAME'], first + k, 15,
                               on=f"fig_{amp_name}_{k}.png", off='anim_blank.png', hw=False))
-    ag = PD.AGG
-    amp.append(image('agg plate', 'aggplate.png', (ag['x'], ag['y'], ag['w'], ag['h'])))
-    for i, n in enumerate(('off', 'green', 'blue', 'red')):
-        amp.append(button(f"agg {n}", f"pa_{n}", (ag['x'] + 6 + (i % 2) * (ag['bw'] + 4), ag['y'] + 24 + (i // 2) * 29, ag['bw'], ag['bh']), P['AGG'], i, 4))
-    # amp control strip on the plate under the logo
-    st = PD.STRIP
-    amp.append(image('amp strip', 'ampstrip.png', (st['x'], st['y'], st['w'], st['h'])))
-    for i, (n, _, pa) in enumerate(PD.STRIP_TOGGLES):
-        amp.append(button(f"strip {n}", f"pt_{n}", (st['x'] + 22 + i * 166, st['y'] + 8, 150, 36), P[pa]))
-    x0 = st['x'] + (st['w'] - 8 * PD.SK_CELL) / 2
-    for i, (lab, key) in enumerate(PD.STRIP_KNOBS):
-        amp.append(comp(f"amp {lab.lower()}", 'knobAmp', {"version": 1, "handleName": "Data"},
-                        (int(x0 + i * PD.SK_CELL), st['y'] + 82, PD.SK_CELL, 98), remap=P[key], hw=True))
 
+    head, _ = head_page()
     rack, rpos = rack_page()
 
     defs = compact_def(json.load(open(os.path.join(HERE, 'ui_defs.json'))))
     repl = []   # every read-out (note, cents, ...) is plain parameter text from the plugin
-    tabs = [tab('AMP', 0, amp), tab('FX RACK', 1, rack, rack_banks(rpos, RACK_BANKS))]
+    tabs = [tab('AMP', 0, amp), tab('AMP HEAD', 1, head, head_banks()), tab('FX RACK', 2, rack, rack_banks(rpos, RACK_BANKS))]
     return {"pageData": {"version": 1, "componentDefinitions": defs, "replacementStrings": repl,
                          "info": {"version": 1, "type": "CompleteDescription"}, "tabs": tabs}}
 
@@ -259,7 +274,8 @@ def qlinks():
             for i, n in enumerate(names): r["Q-Links"][f"Q-Link {b * 4 + i + 1}"] = P[n]
         return r
     screen = [row(1, []),
-              bank_row(2, RACK_BANKS)]
+              bank_row(2, HEAD_BANKS),
+              bank_row(3, RACK_BANKS)]
     prog = ['DRIVE', 'BASS', 'TREB', 'VOL', 'RADMIX', 'RADRATE', 'DTIME', 'DMIX',
             'RMIX', 'RDECAY', 'FLEVEL', 'OCT1', 'OCTUP', 'ODIR', 'COMP', 'INGAIN']
     return {"version": 4, "info": {"version": 1, "type": "CompleteDescription"},
