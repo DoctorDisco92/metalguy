@@ -693,6 +693,111 @@ struct Halo
     }
 };
 
+template <int N> inline float apass(DL<N>& d, float x, float len, float g)
+{
+    const float dd = d.tap(len), v = x - g * dd;
+    d.push(v);
+    return dd + g * v;
+}
+
+// ===========================================================================
+// Crystal delay - Strymon TimeLine "Ice" style (a model): a stereo delay whose
+// repeats are sliced and replayed at a chosen pitch interval (-12 .. +24
+// semitones). The slicer is a two-head crossfading granular pitch shifter in
+// the feedback path, so every repeat steps again by the interval.
+//   Interval  pitch of the slices      Slice   SHORT / MEDIUM / LONG, scales with the delay time
+//   Blend     dry echo <-> Ice echo    Smear   softens the attack of the repeats (allpass diffusion, full bandwidth)
+//   High Pass thins the wet after the delay (off .. 900 Hz)       Filter  darkens the repeats
+// ===========================================================================
+struct Crystal
+{
+    DL<65536> d[2]; DL<8192> sh[2]; DL<2048> a1[2], a2[2];
+    OP damp[2], hpl[2]; Smooth inG; float ph, tS, gS, cF, cH, aT, sr_;
+    void prepare(float sr)
+    {
+        for (int c = 0; c < 2; ++c) { d[c].clear(); sh[c].clear(); a1[c].clear(); a2[c].clear(); damp[c].y = hpl[c].y = 0.f; }
+        ph = 0.f; tS = 0.38f * sr; gS = 0.04f * sr; cF = -1.f; cH = -1.f; aT = opCoef(45.f, sr); sr_ = sr; inG.init(0.f, 25.f, sr);
+    }
+    inline void run(float& L, float& R, bool on, float timeMs, float fb, float blend, float semis, int slice, float smear,
+                    float hpHz, float filt, float mix)
+    {
+        const float sr = sr_;
+        inG.t = on ? 1.f : 0.f; const float ig = inG.tick();
+        float tT = timeMs * 0.001f * sr; if (tT > 65000.f) tT = 65000.f; if (tT < 64.f) tT = 64.f;
+        tS += aT * (tT - tS);
+        static const float kSl[3] = { 0.10f, 0.22f, 0.45f };
+        float gT = tS * kSl[slice < 0 ? 0 : (slice > 2 ? 2 : slice)];
+        gT = clampf(gT, 0.020f * sr, 0.085f * sr);
+        gS += aT * (gT - gS);
+        if (filt != cF) { cF = filt; const float fc = 15000.f * exp2_(-filt * 4.4f); damp[0].set(fc < sr * 0.42f ? fc : sr * 0.42f, sr); damp[1] = damp[0]; }
+        if (hpHz != cH) { cH = hpHz; hpl[0].set(hpHz < 25.f ? 5.f : hpHz, sr); hpl[1] = hpl[0]; }
+        const bool hpOn = hpHz >= 25.f;
+        const float p = exp2_((float)(int)(semis + (semis < 0.f ? -0.5f : 0.5f)) * (1.f / 12.f));
+        ph += (1.f - p) / gS; ph -= (float)(int)ph; if (ph < 0.f) ph += 1.f;
+        float in[2] = { L, R }, wet[2];
+        for (int c = 0; c < 2; ++c)
+        {
+            const float t = tS * (c ? 1.011f : 1.f);
+            const float x = d[c].tap(t < 4.f ? 4.f : t);
+            // slicer: two crossfading read heads
+            sh[c].push(x);
+            float p1 = ph + (c ? 0.25f : 0.f); p1 -= (float)(int)p1;
+            float p2 = p1 + 0.5f; p2 -= (float)(int)p2;
+            const float w1 = 0.5f - 0.5f * cos2pi(p1), w2 = 0.5f - 0.5f * cos2pi(p2);
+            const float shifted = sh[c].tap(4.f + p1 * gS) * w1 + sh[c].tap(4.f + p2 * gS) * w2;
+            float sig = x + blend * (shifted - x);
+            if (smear > 0.001f)
+            {
+                const float q1 = apass(a1[c], sig, 0.0113f * sr, 0.55f);
+                const float q2 = apass(a2[c], q1, 0.0231f * sr, 0.55f);
+                sig += smear * (q2 - sig);
+            }
+            const float f = damp[c].run(sig);
+            d[c].push(in[c] * ig + ftanh(f * 1.1f) * 0.9f * fb);
+            wet[c] = hpOn ? f - hpl[c].run(f) : f;
+        }
+        L = in[0] + wet[0] * mix; R = in[1] + wet[1] * mix;
+    }
+};
+
+// ===========================================================================
+// Vibe - a radio (band-limited, slightly pinched and driven) with vinyl
+// surface noise: hiss, pops and crackle. No pitch wobble.
+// ===========================================================================
+struct Vibe
+{
+    BQ hp, hp2, pk, lp1, lp2, lp3, nhp, nlp; Smooth on; unsigned rng; float pop; int next;
+    float rnd() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (float)(rng >> 8) * (1.f / 16777216.f); }
+    void prepare(float sr)
+    {
+        hp.init(); hp2.init(); pk.init(); lp1.init(); lp2.init(); lp3.init(); nhp.init(); nlp.init();
+        hp.c = bqHP(450.f, 0.8f, sr); hp2.c = bqHP(380.f, 0.7f, sr); pk.c = bqPeak(1500.f, 1.1f, 5.f, sr);
+        lp1.c = bqLP(3100.f, 0.8f, sr); lp2.c = bqLP(3600.f, 0.7f, sr); lp3.c = bqLP(4200.f, 0.7f, sr);
+        nhp.c = bqHP(1800.f, 0.7f, sr); nlp.c = bqLP(9000.f, 0.7f, sr);
+        on.init(0.f, 40.f, sr); rng = 0x2545F491u; pop = 0.f; next = (int)(0.05f * sr);
+    }
+    inline void run(float& L, float& R, bool vOn, float mix, float sr)
+    {
+        on.t = vOn ? 1.f : 0.f; const float o = on.tick();
+        if (o < 1e-4f && !vOn) return;
+        float x = 0.5f * (L + R);
+        x = hp2.run(hp.run(x)); x = pk.run(x); x = lp3.run(lp2.run(lp1.run(x)));
+        x = ftanh(x * 2.2f) * 0.75f * 1.5f;
+        // surface noise: constant hiss, plus pops that come alone or in little bursts
+        float n = (rnd() * 2.f - 1.f) * 0.0035f;
+        if (--next <= 0)
+        {
+            pop = (rnd() * rnd() * rnd()) * 0.16f * (rnd() < 0.5f ? -1.f : 1.f);
+            next = rnd() < 0.35f ? (int)((0.002f + 0.012f * rnd()) * sr) : (int)((0.03f + 0.22f * rnd()) * sr);
+        }
+        n += pop * (rnd() * 2.f - 1.f) * 4.f; pop *= 0.985f;
+        n = nlp.run(nhp.run(n));
+        const float wet = x + n;
+        const float m = mix * o;
+        L = L + (wet - L) * m; R = R + (wet - R) * m;
+    }
+};
+
 // ===========================================================================
 // Space: four algorithms with Level, Decay, Tone, Mod, a high-pass on the
 // input and a pre-delay. Models, not captures.
@@ -709,12 +814,6 @@ struct Halo
 //             Decay FEEDBACK, Tone TONE, Level the mix, Mod the pitch drift,
 //             Freeze holds the sound.
 // ===========================================================================
-template <int N> inline float apass(DL<N>& d, float x, float len, float g)
-{
-    const float dd = d.tap(len), v = x - g * dd;
-    d.push(v);
-    return dd + g * v;
-}
 
 // ---------------------------------------------------------------------------
 // Echoz engine (TERA algorithm). Ported from "Echoz" by GreasyCratez,
@@ -1115,6 +1214,8 @@ enum Param
     P_REV, P_RMODE, P_RMIX, P_RDECAY, P_RTONE, P_RMOD, P_RHPF, P_RPRE,
     P_AGG,                       // DIRTY only: Revv style AGGRESSION switch (OFF, GREEN, BLUE, RED)
     P_RTIME, P_RFRZ,            // Space: TERA spread time (S-TIME) and freeze
+    P_DMODE, P_CINT, P_CSLICE, P_CBLEND, P_CSMEAR, P_CHP, P_CFILT,   // Time: HALO / CRYSTAL mode and the Crystal (Ice) controls
+    P_VIBE, P_VMIX,             // Vibe: radio + vinyl on the main page, and its mix
     P_COUNT
 };
 const int kAmps = 2;
@@ -1125,6 +1226,8 @@ struct ParamSpec { const char* name; const char* unit; int kind; float lo, hi, d
 
 const char* const kToneN[]  = { "DIRTY", "CLEAN" };
 const char* const kAggN[] = { "OFF", "GREEN", "BLUE", "RED" };
+const char* const kDModeN[] = { "HALO", "CRYSTAL" };
+const char* const kSliceN[] = { "SHORT", "MEDIUM", "LONG" };
 const char* const kRModeN[] = { "NOCTURNE", "PLATE", "TERA" };
 const char* const kOModeN[] = { "POLY", "RAGE" };
 // Picture shown in the middle of the AMP page: 0 = blank (the static pose of the selected amp shows),
@@ -1203,6 +1306,15 @@ const ParamSpec kSpec[P_COUNT] = {
     { "Aggression", "", K_CHOICE, 0, 3, 0, 4, kAggN, 0 },
     { "Space Tera Time", "%", K_FLOAT, 0, 100, 50, 0, 0, 0 },
     { "Space Freeze", "", K_BOOL, 0, 1, 0, 0, 0, 0 },
+    { "Time Mode", "", K_CHOICE, 0, 1, 0, 2, kDModeN, 0 },
+    { "Crystal Interval", "st", K_FLOAT, -12, 24, 12, 0, 0, 0 },
+    { "Crystal Slice", "", K_CHOICE, 0, 2, 1, 3, kSliceN, 0 },
+    { "Crystal Blend", "%", K_FLOAT, 0, 100, 60, 0, 0, 0 },
+    { "Crystal Smear", "%", K_FLOAT, 0, 100, 35, 0, 0, 0 },
+    { "Crystal High Pass", "Hz", K_LOG, 20, 900, 20, 0, 0, 0 },
+    { "Crystal Filter", "%", K_FLOAT, 0, 100, 30, 0, 0, 0 },
+    { "Vibe", "", K_BOOL, 0, 1, 0, 0, 0, 0 },
+    { "Vibe Mix", "%", K_FLOAT, 0, 100, 100, 0, 0, 0 },
 };
 static_assert(sizeof(kSpec) / sizeof(kSpec[0]) == P_COUNT, "spec/enum mismatch");
 
@@ -1258,7 +1370,7 @@ struct Engine
     float sr; int monoMode;           // 0 sum, 1 left, 2 right
     int program; bool ready;
 
-    Gate gate; Comp comp; Octaver oct; Fluff fluff; Amp amp; Chorus chorus; Halo halo; Reverb rev;
+    Gate gate; Comp comp; Octaver oct; Fluff fluff; Amp amp; Chorus chorus; Halo halo; Crystal crystal; Vibe vibe; Reverb rev;
     Smooth level, radOn; BQ dcL, dcR;
     float cTone, cBass, cMid, cTreb, cHiz, animAcc; int animF;
     BQ hizPk, hizS1; Smooth inGain, hizGain;
@@ -1288,7 +1400,7 @@ struct Engine
     {
         sr = rate < 8000.f ? 44100.f : rate; monoMode = 0;
         gate.prepare(sr); comp.prepare(sr); oct.prepare(sr); fluff.init(sr); amp.prepare(sr);
-        chorus.prepare(sr); halo.prepare(sr); rev.prepare(sr);
+        chorus.prepare(sr); halo.prepare(sr); crystal.prepare(sr); vibe.prepare(sr); rev.prepare(sr);
         level.init(1.f, 15.f, sr); radOn.init(0.f, 15.f, sr);
         dcL.init(); dcR.init(); dcL.c = bqHP(18.f, 0.7f, sr); dcR.c = dcL.c;
         hizPk.init(); hizS1.init(); inGain.init(1.f, 15.f, sr); hizGain.init(1.f, 15.f, sr);
@@ -1344,7 +1456,9 @@ struct Engine
         const bool revOn = P(P_REV) > 0.5f; const int rMode = (int)P(P_RMODE);
         const float rMix = pv[P_RMIX], rDecay = pv[P_RDECAY], rTone = pv[P_RTONE], rMod = pv[P_RMOD], rHpf = P(P_RHPF), rPre = P(P_RPRE);
         const float rTime = pv[P_RTIME]; const bool rFrz = P(P_RFRZ) > 0.5f;
-        const bool dlyOn = P(P_DLY) > 0.5f;
+        const bool dlyOn = P(P_DLY) > 0.5f; const int dMode = (int)P(P_DMODE);
+        const float cInt = P(P_CINT), cBlend = pv[P_CBLEND], cSmear = pv[P_CSMEAR], cHp = P(P_CHP), cFilt = pv[P_CFILT];
+        const int cSlice = (int)P(P_CSLICE); const bool vibeOn = P(P_VIBE) > 0.5f; const float vMix = pv[P_VMIX];
         const float dTime = P(P_DTIME), dFb = P(P_DFB) * 0.01f, dHalo = pv[P_HALO], dMix = P(P_DMIX) * 0.01f;
 
         // --- mono source selection -------------------------------------
@@ -1367,10 +1481,12 @@ struct Engine
             float y = amp.run(x, dB2g(vo.outDb));
             float L, R;
             chorus.run(y, L, R, radRate, radDepth, sr, radMix);
-            halo.run(L, R, dlyOn, dTime, dFb, dHalo, dMix, sr);
+            halo.run(L, R, dlyOn && dMode == 0, dTime, dFb, dHalo, dMix, sr);
+            crystal.run(L, R, dlyOn && dMode == 1, dTime, dFb, cBlend, cInt, cSlice, cSmear, cHp, cFilt, dMix);
             rev.run(L, R, revOn, rMode, rMix, rDecay, rTone, rMod, rHpf, rPre, rTime, rFrz);
             const float g = level.tick();
             L = dcL.run(L) * g; R = dcR.run(R) * g;
+            vibe.run(L, R, vibeOn, vMix, sr);
             L = soft(L); R = soft(R);
             if (!(L == L) || !(R == R)) bad = true;
             outL[i] = L; outR[i] = R;
@@ -1415,7 +1531,7 @@ void loadProgram(Engine& e, int idx)
         case 0: S(P_TONE, 0); S(P_BOOST, 1); S(P_FDRIVE, 20); S(P_FLEVEL, 4); S(P_FMID, 45); break;
         case 1: S(P_TONE, 0); S(P_CUT, 1); S(P_COMPON, 1); S(P_COMP, 100); S(P_REV, 1); S(P_RMODE, 0); S(P_RMIX, 20); S(P_BOOST, 1); S(P_FDRIVE, 15); S(P_FLEVEL, 2); S(P_FTONE, 60);
                 S(P_RAD, 1); S(P_RADMIX, 35); S(P_DLY, 1); S(P_DMIX, 24); S(P_HALO, 60); break;
-        case 2: S(P_TONE, 1); S(P_COMPON, 1); S(P_COMP, 100); S(P_REV, 1); S(P_RMODE, 2); S(P_RMIX, 28); S(P_RAD, 1); S(P_RADMIX, 55); S(P_DLY, 1); S(P_DMIX, 18); break;
+        case 2: S(P_TONE, 1); S(P_COMPON, 1); S(P_COMP, 100); S(P_REV, 1); S(P_RMODE, 1); S(P_RMIX, 28); S(P_RAD, 1); S(P_RADMIX, 55); S(P_DLY, 1); S(P_DMIX, 18); break;
         case 3: S(P_TONE, 0); S(P_CUT, 1); S(P_OCT, 1); S(P_OMODE, 0); S(P_OCT1, 65); S(P_OCTUP, 25); S(P_BOOST, 1); break;
     }
     e.syncShared();

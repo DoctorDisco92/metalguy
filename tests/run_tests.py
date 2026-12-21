@@ -380,6 +380,50 @@ for i in range(2):
     l, _ = run(chord, dict(TONE=float(i), GATE=0, BOOST=0, DRIVE=0.5)); lv.append(rms_db(l[8000:100000]))
 check('both amps level matched within 1.5 dB', max(lv) - min(lv) < 1.5, ' / '.join(f'{v:.1f}' for v in lv))
 
+# ---------------------------------------------------------------- Crystal (Ice style delay) and Vibe
+cb = dict(TONE=1.0, GATE=0, HIZ=0, AMP=0.0, CAB=0.0, DRIVE=0.1, DLY=1.0, DMODE=1.0, DTIME=0.5, DFB=0.0, DMIX=1.0, CBLEND=1.0, CSMEAR=0.0, CFILT=0.0, CHP=0.0)
+sine = np.zeros(SR * 2, np.float32); sine[2000:2000 + int(0.12 * SR)] = (0.3 * np.sin(2 * np.pi * 440 * np.arange(int(0.12 * SR)) / SR)).astype(np.float32)
+t_ms = 40 * (900 / 40) ** 0.5
+def echo_pitch(st):
+    y, _ = run(sine, dict(cb, CINT=(st + 12) / 36.0)); a0 = 2000 + int((t_ms / 1000 + 0.045) * SR)
+    f, sp = spec(y[a0:a0 + 8192], n=8192); return f[np.argmax(sp)]
+for st, hz in ((0, 440), (12, 880), (-12, 220), (7, 659)):
+    pk = echo_pitch(st)
+    check(f'CRYSTAL: Interval {st:+d} st plays the echo at {hz} Hz', abs(pk - hz) < 0.06 * hz, f'{pk:.0f} Hz')
+y_b0, _ = run(sine, dict(cb, CINT=1.0, CBLEND=0.0)); a0 = 2000 + int((t_ms / 1000 + 0.045) * SR)
+f_, sp_ = spec(y_b0[a0:a0 + 8192], n=8192)
+check('CRYSTAL: Blend at 0 keeps the echo unshifted', abs(f_[np.argmax(sp_)] - 440) < 30, f'{f_[np.argmax(sp_)]:.0f} Hz')
+sl = [run(sine, dict(cb, CSLICE=v))[0] for v in (0.0, 0.5, 1.0)]
+check('CRYSTAL: Slice size changes the sound', not np.allclose(sl[0], sl[1], atol=1e-4) and not np.allclose(sl[1], sl[2], atol=1e-4))
+ck = np.zeros(SR * 2, np.float32); ck[3000:3100] = 0.4
+sm0, _ = run(ck, dict(cb, CINT=(0 + 12) / 36.0, CSMEAR=0.0)); sm1, _ = run(ck, dict(cb, CINT=(0 + 12) / 36.0, CSMEAR=1.0))
+pkw = lambda y: np.abs(y[3000 + int(t_ms / 1000 * SR) - 400:3000 + int(t_ms / 1000 * SR) + 3000]).max()
+check('CRYSTAL: Smear softens the attack of the repeats', pkw(sm1) < 0.7 * pkw(sm0), f'peak {pkw(sm0):.2f} -> {pkw(sm1):.2f}')
+nzc = (np.random.default_rng(2).standard_normal(SR * 2) * 0.2).astype(np.float32)
+cdry, _ = run(nzc, dict(cb, DLY=0.0))
+c0, _ = run(nzc, dict(cb, CINT=(0 + 12) / 36.0, CBLEND=0.0)); c1, _ = run(nzc, dict(cb, CINT=(0 + 12) / 36.0, CBLEND=0.0, CHP=1.0))
+c2, _ = run(nzc, dict(cb, CINT=(0 + 12) / 36.0, CBLEND=0.0, CFILT=1.0))
+c0, c1, c2 = c0 - cdry, c1 - cdry, c2 - cdry
+lofr = lambda y: (lambda f, s_: np.sum(s_[f < 300] ** 2) / np.sum(s_ ** 2))(*spec(y[SR // 2:SR // 2 + 32768], n=32768))
+hifr = lambda y: (lambda f, s_: np.sum(s_[f > 3000] ** 2) / np.sum(s_ ** 2))(*spec(y[SR // 2:SR // 2 + 32768], n=32768))
+check('CRYSTAL: High Pass thins the low end of the wet', lofr(c1) < lofr(c0) / 2, f'{lofr(c0):.3f} -> {lofr(c1):.3f}')
+check('CRYSTAL: Filter darkens the repeats', hifr(c2) < hifr(c0) / 2, f'{hifr(c0):.3f} -> {hifr(c2):.3f}')
+fbd, _ = run(sine, dict(cb, DFB=1.0, CINT=1.0)); check('CRYSTAL: full feedback stays bounded', np.isfinite(fbd).all() and np.abs(fbd).max() < 1.0001)
+hm, _ = run(sine, dict(cb, DMODE=0.0)); check('TIME: Halo mode still works and differs from Crystal', not np.allclose(hm, run(sine, cb)[0], atol=1e-3))
+# Vibe
+vb = dict(TONE=1.0, GATE=0, HIZ=0, AMP=0.0, CAB=0.0, DRIVE=0.1)
+wn = (np.random.default_rng(4).standard_normal(SR * 2) * 0.1).astype(np.float32)
+v0, _ = run(wn, vb); v1, _ = run(wn, dict(vb, VIBE=1.0, VMIX=1.0)); v2, _ = run(wn, dict(vb, VIBE=1.0, VMIX=0.0)); v3, _ = run(wn, dict(vb, VIBE=1.0, VMIX=0.5))
+bandE = lambda y, lo, hi: (lambda f, s_: np.sum(s_[(f > lo) & (f < hi)] ** 2) / (np.sum(s_ ** 2) + 1e-12))(*spec(y[SR // 2:SR // 2 + 65536], n=65536))
+check('VIBE: radio filter removes lows and highs', bandE(v1, 0, 200) < bandE(v0, 0, 200) / 10 and bandE(v1, 6000, 20000) < bandE(v0, 6000, 20000) / 10, f'lows {10*np.log10(bandE(v1,0,200)/bandE(v0,0,200)):.0f} dB, highs {10*np.log10(bandE(v1,6000,20000)/bandE(v0,6000,20000)):.0f} dB')
+check('VIBE: Mix 0 brings the unaffected signal back', np.allclose(v2[SR // 2:], v0[SR // 2:], atol=2e-3))
+check('VIBE: Mix 50 % sits between', rms_db(v3[SR // 2:] - v0[SR // 2:]) < rms_db(v1[SR // 2:] - v0[SR // 2:]) and rms_db(v3[SR // 2:] - v0[SR // 2:]) > rms_db(v2[SR // 2:] - v0[SR // 2:]))
+sil = np.zeros(SR * 4, np.float32)
+vs, _ = run(sil, dict(vb, VIBE=1.0, VMIX=1.0)); vo_, _ = run(sil, vb)
+check('VIBE: vinyl noise is there on silence, but quiet', -75 < rms_db(vs[SR:]) < -30 and rms_db(vo_[SR:]) < -100, f'{rms_db(vs[SR:]):.0f} dB')
+check('VIBE: noise has pops (peaks well above the hiss)', np.abs(vs[SR:]).max() > 6 * np.sqrt(np.mean(vs[SR:] ** 2)), f'crest {np.abs(vs[SR:]).max() / np.sqrt(np.mean(vs[SR:] ** 2)):.1f}')
+vl, _ = run(wn, dict(vb, VIBE=1.0, VMIX=1.0)); check('VIBE: no level jump (radio about as loud as the signal)', abs(rms_db(vl[SR:]) - rms_db(v0[SR:])) < 12, f'{rms_db(vl[SR:]):.1f} vs {rms_db(v0[SR:]):.1f} dB')
+
 # ---------------------------------------------------------------- stability fuzz
 rr = np.random.default_rng(42); bad = 0; total = 0
 progs = [None, 0, 1, 2, 3]
