@@ -567,7 +567,7 @@ def build(outdir):
         save(stamped('FREEZE', (60, RK.SWH), fs=10, spacing=0, on=on, led=False, tint=RK.TERA_RGB, glow_rgb=RK.TERA_RGB), outdir, f'rs_frz_{"on" if on else "off"}.png')
         save(stamped('ON', (RK.ON['w'], RK.ON['h']), fs=22, spacing=3, on=on), outdir, f'rack_on_{"on" if on else "off"}.png')
     for key, txt, w, fs, sp in (('pre', 'PRE', 3, 14, 1), ('off', 'OFF', 3, 14, 1), ('post', 'POST', 3, 12, 1), ('gof', 'OFF', 3, 14, 1),
-                                ('glow', 'LOW', 3, 14, 1), ('ghigh', 'HIGH', 3, 12, 0), ('rnoct', 'NOCT', 3, 12, 0), ('rgated', 'GATED', 3, 10, 0),
+                                ('glow', 'LOW', 3, 14, 1), ('ghigh', 'HIGH', 3, 12, 0), ('rnoct', 'NOCT', 3, 12, 0), ('rplate', 'PLATE', 3, 10, 0),
                                 ('rtera', 'TERA', 3, 12, 0), ('classic', 'CLASSIC', 2, 12, 0), ('lowb', 'BOOST', 2, 13, 0),
                                 ('v9', '9V', 2, 18, 2), ('v18', '18V', 2, 18, 2), ('poly', 'POLY', 2, 15, 1), ('orange', 'RAGE', 2, 15, 1)):
         for on in (False, True):

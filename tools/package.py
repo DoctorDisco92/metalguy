@@ -5,7 +5,7 @@ import json, os, shutil, subprocess, sys, zipfile, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from params import P
-VER = '2.0.0'
+VER = '2.1.0'
 NAME = 'Doctor Disco - VST - MetalGuy'
 
 
