@@ -287,6 +287,7 @@ def make_screen():
 
 # --------------------------------------------------------------------------- pedal pages
 import pedals as PD
+import rack as RK
 
 
 def pfont(size, serif=False):
@@ -412,6 +413,60 @@ def amp_strip():
     return img.resize((w, h), Image.LANCZOS)
 
 
+def rack_unit_art(u):
+    w, h, SS = RK.UW, RK.UH, 2
+    th = PD.THEMES[u['theme']]
+    img = Image.new('RGBA', (w * SS, h * SS), (0, 0, 0, 0))
+    g = np.linspace(40, 16, h * SS)[:, None] * np.ones((1, w * SS))
+    bimg = to_img(np.stack([g, g, g * 1.05], -1)).convert('RGBA')
+    mk = Image.new('L', (w * SS, h * SS), 0); ImageDraw.Draw(mk).rounded_rectangle((0, 0, w * SS - 1, h * SS - 1), radius=8 * SS, fill=255)
+    img.paste(bimg, (0, 0), mk)
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((0, 0, w * SS - 1, h * SS - 1), radius=8 * SS, outline=(125, 127, 135, 255), width=3 * SS)
+    # title block
+    tb = (8 * SS, 8 * SS, (RK.TITLE_W) * SS, (h - 8) * SS)
+    if th['panel']:
+        d.rounded_rectangle(tb, radius=6 * SS, fill=th['panel'], outline=(10, 10, 12, 255), width=2 * SS)
+        tcol = th['banner']
+    else:
+        d.rounded_rectangle(tb, radius=6 * SS, fill=(12, 12, 15, 255), outline=(70, 140, 255, 255), width=2 * SS)
+        tcol = th['title']
+    ttl = u['title']; fs = 24 if len(ttl) <= 5 else 17
+    fnt = pfont(fs * SS, th.get('serif', False))
+    ctext(d, (tb[0] + tb[2]) / 2, (h / 2 - fs * 0.62) * SS, ttl, fnt, tcol, 3 * SS)
+    lab = (210, 214, 224); sm = pfont(11 * SS)
+    for it in u['items']:
+        if it['kind'] == 'sep':
+            d.line((it['x'] * SS, 14 * SS, it['x'] * SS, (h - 14) * SS), fill=(110, 112, 120, 255), width=2 * SS)
+        elif it['kind'] == 'k':
+            cx = (it['x'] + it['w'] / 2) * SS
+            ctext(d, cx, 6 * SS, it['label'], sm, lab, 1 * SS)
+            cy = (RK.KNOB_Y + RK.KNOB / 2) * SS
+            d.ellipse((cx - 29 * SS, cy - 29 * SS, cx + 29 * SS, cy + 29 * SS), fill=(10, 10, 12, 255), outline=(90, 92, 100, 255), width=2 * SS)
+            d.rounded_rectangle((cx - 34 * SS, 76 * SS, cx + 34 * SS, 93 * SS), radius=6 * SS, fill=(10, 10, 12, 235), outline=(70, 72, 80, 255), width=SS)
+        elif it['kind'] == 't':
+            d.rounded_rectangle(((it['x'] - 4) * SS, (RK.SWY - 4) * SS, (it['x'] + it['w'] + 4) * SS, (RK.SWY + RK.SWH + 4) * SS), radius=7 * SS, fill=(10, 10, 12, 255), outline=(70, 72, 80, 255), width=SS)
+        else:
+            if it['cap']: ctext(d, (it['x'] + it['w'] / 2) * SS, 6 * SS, it['label'], sm, lab, 1 * SS)
+            d.rounded_rectangle(((it['x'] - 4) * SS, (RK.SWY - 4) * SS, (it['x'] + it['w'] + 4) * SS, (RK.SWY + RK.SWH + 4) * SS), radius=7 * SS, fill=(10, 10, 12, 255), outline=(70, 72, 80, 255), width=SS)
+    on = RK.ON
+    ctext(d, (on['x'] + on['w'] / 2) * SS, (on['y'] - 20) * SS, 'ON / OFF', pfont(11 * SS), lab, 1.5 * SS)
+    return img.resize((w, h), Image.LANCZOS)
+
+
+def rack_bg():
+    W_, H_, SS = 1280, 628, 2
+    n = np.random.default_rng(5).normal(0, 3, (H_, W_)).astype(np.float32) + 18
+    img = to_img(np.stack([n, n, n * 1.05], -1)).convert('RGBA')
+    d = ImageDraw.Draw(img)
+    for x0 in (0, W_ - 30):                       # rack rails with a screw hole per unit
+        d.rectangle((x0, 0, x0 + 29, H_), fill=(52, 54, 60, 255), outline=(110, 112, 120, 255))
+        for u in RK.layout():
+            cy = u['y'] + RK.UH // 2
+            d.ellipse((x0 + 8, cy - 7, x0 + 22, cy + 7), fill=(8, 8, 10, 255), outline=(140, 142, 150, 255), width=2)
+    return img
+
+
 LABELS = {
     # AMP page, tone group (300x64)
     'tone_dirty': 'DIRTY', 'tone_clean': 'CLEAN',
@@ -441,15 +496,6 @@ def build(outdir):
     for on in (False, True):
         save(stamped('CUT', (220, 64), fs=40, spacing=6, on=on), outdir, f'tog_cut_{"on" if on else "off"}.png')
         save(stamped('BOOST', (220, 64), fs=34, spacing=5, on=on), outdir, f'tog_boost_{"on" if on else "off"}.png')
-    # small stamped switch segments for the pedal faces (3-way 64 px, 2-way 96 px, 46 px high)
-    for key, txt, w, fs, sp in (('pre', 'PRE', 64, 20, 2), ('off', 'OFF', 64, 20, 2), ('post', 'POST', 64, 17, 1),
-                                ('classic', 'CLASSIC', 96, 16, 1), ('lowb', 'LOW BOOST', 96, 12, 0),
-                                ('v9', '9V', 96, 26, 3), ('v18', '18V', 96, 26, 3),
-                                ('gof', 'OFF', 64, 20, 2), ('glow', 'LOW', 64, 20, 2), ('ghigh', 'HIGH', 64, 17, 1),
-                                ('rnoct', 'NOCT', 64, 14, 1), ('rplate', 'PLATE', 64, 13, 0), ('rspring', 'SPRING', 64, 11, 0),
-                                ('poly', 'POLY', 96, 20, 2), ('orange', 'RAGE', 96, 20, 2)):
-        for on in (False, True):
-            save(stamped(txt, (w, PD.SWH), fs=fs, spacing=sp, on=on, led=False), outdir, f'ps_{key}_{"on" if on else "off"}.png')
     for key, txt, _ in PD.STRIP_TOGGLES:
         for on in (False, True):
             save(stamped(txt, (150, 36), fs=20, spacing=3, on=on), outdir, f'pt_{key}_{"on" if on else "off"}.png')
@@ -457,11 +503,18 @@ def build(outdir):
         for on in (False, True):
             save(stamped(txt, (PD.AGG['bw'], PD.AGG['bh']), fs=17, spacing=2, on=on, led=False, glow_rgb=gl), outdir, f'pa_{key}_{"on" if on else "off"}.png')
     save(agg_plate(), outdir, 'aggplate.png')
-    for on in (False, True):
-        save(pedal_foot(on), outdir, f'pfoot_{"on" if on else "off"}.png')
-    for key in PD.PEDALS:
-        save(pedal_art(key), outdir, f'pedal_{key}.png')
     save(amp_strip(), outdir, 'ampstrip.png')
+    for u in RK.layout(): save(rack_unit_art(u), outdir, f'rack_{u["id"]}.png')
+    save(rack_bg(), outdir, 'rackbg.png')
+    for on in (False, True):
+        save(stamped('FREEZE', (60, RK.SWH), fs=10, spacing=0, on=on, led=False), outdir, f'rs_frz_{"on" if on else "off"}.png')
+        save(stamped('ON', (RK.ON['w'], RK.ON['h']), fs=22, spacing=3, on=on), outdir, f'rack_on_{"on" if on else "off"}.png')
+    for key, txt, w, fs, sp in (('pre', 'PRE', 3, 14, 1), ('off', 'OFF', 3, 14, 1), ('post', 'POST', 3, 12, 1), ('gof', 'OFF', 3, 14, 1),
+                                ('glow', 'LOW', 3, 14, 1), ('ghigh', 'HIGH', 3, 12, 0), ('rnoct', 'NOCT', 3, 12, 0), ('rgated', 'GATED', 3, 10, 0),
+                                ('rsoft', 'SOFT', 3, 12, 0), ('rtera', 'TERA', 3, 12, 0), ('classic', 'CLASSIC', 2, 12, 0), ('lowb', 'BOOST', 2, 13, 0),
+                                ('v9', '9V', 2, 18, 2), ('v18', '18V', 2, 18, 2), ('poly', 'POLY', 2, 15, 1), ('orange', 'RAGE', 2, 15, 1)):
+        for on in (False, True):
+            save(stamped(txt, (RK.SW3 if w == 3 else RK.SW2, RK.SWH), fs=fs, spacing=sp, on=on, led=False), outdir, f'rs_{key}_{"on" if on else "off"}.png')
     for key in ('clean', 'dirty'):
         for on in (False, True):
             save(footswitch(on), outdir, f'foot_{key}_{"on" if on else "off"}.png')

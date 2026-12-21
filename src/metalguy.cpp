@@ -694,15 +694,21 @@ struct Halo
 };
 
 // ===========================================================================
-// Reverb in the spirit of the Keeley Nocturne: three algorithms (NOCTURNE,
-// PLATE, SPRING) with Mix, Decay, Tone and Mod, plus the pedal's alternate
-// functions as their own controls: a high-pass on the reverb input and a
-// pre-delay. Models, not captures.
-//   PLATE:     Dattorro plate, bright, light modulation.
-//   NOCTURNE:  the same tank, longer and heavily modulated, with distinct
-//              echoes blended into the tail.
-//   SPRING:    two springs, each a feedback loop with a dispersion chain
-//              (the high frequencies arrive first, which gives the drip/boing).
+// Space: four algorithms with Level, Decay, Tone, Mod, a high-pass on the
+// input and a pre-delay. Models, not captures.
+//   NOCTURNE  (Keeley Nocturne style) Dattorro plate tank, long and heavily
+//             modulated, with distinct echoes blended into the tail.
+//   GATED     a dense, bright plate whose tail is cut by a gate that opens
+//             with the input (envelope follower, hold, fast release). The
+//             Gate control sets the intensity: loose and long, or short and abrupt.
+//   SOFT      (Catalinbread Soft Focus style) a plate split into three paths:
+//             untouched, a multi-voice chorus, and an octave-up "Symph" path
+//             (rectified and smoothed). Mod sets the chorus, Symph the octave.
+//   TERA      (Boss Tera Echo style) a resonant filter whose cutoff follows the
+//             playing, into a multitap delay whose tap spacing grows (early
+//             reflections that slow down); feedback turns it into a pseudo
+//             reverb. Time spaces the taps, Tone sets the filter, Mod the
+//             envelope sweep, Decay the feedback, Freeze loops what is in it.
 // ===========================================================================
 template <int N> inline float apass(DL<N>& d, float x, float len, float g)
 {
@@ -711,76 +717,86 @@ template <int N> inline float apass(DL<N>& d, float x, float len, float g)
     return dd + g * v;
 }
 
-struct Spring
-{
-    enum { NAP = 32 };
-    DL<8192> d; float z[NAP]; OP lp; float ph;
-    void clear() { d.clear(); for (int i = 0; i < NAP; ++i) z[i] = 0.f; lp.y = 0.f; }
-    inline float run(float x, float fbk, float a, float len)
-    {
-        float y = d.tap(len);
-        for (int k = 0; k < NAP; ++k) { const float o = -a * y + z[k]; z[k] = y + a * o; y = o; }
-        y = lp.run(y);
-        d.push(x + fbk * y);
-        return y;
-    }
-};
-
 struct Reverb
 {
+    enum { NTAP = 8 };
     DL<16384> pre; DL<4096> i0, i1, i2, i3, m0, m1;
     DL<16384> dl1, al2, dl2, dr1, ar2, dr2;
     DL<32768> echo;
-    Spring sp[2];
-    OP bw, dampL, dampR; BQ hp; Smooth inG, decayS;
-    float r, lOut, rOut, la, lb, sr, cTone, cHpf; int cMode;
+    DL<4096> chL, chR;                  // SOFT: chorus lines
+    DL<131072> tera;                    // TERA: multitap line
+    OP bw, dampL, dampR, octLp[2], octDc[2], fbLp; BQ hp; Smooth inG, decayS, gateS;
+    float r, lOut, rOut, la, lb, sr, cTone, cHpf, cph;
+    float env, genv, svLp, svBp, tenv; int cMode, holdCnt; bool gOpen;
 
     void prepare(float rate)
     {
         sr = rate; r = rate / 29761.f;
         pre.clear(); i0.clear(); i1.clear(); i2.clear(); i3.clear(); m0.clear(); m1.clear();
         dl1.clear(); al2.clear(); dl2.clear(); dr1.clear(); ar2.clear(); dr2.clear(); echo.clear();
-        sp[0].clear(); sp[1].clear(); sp[0].ph = 0.f; sp[1].ph = 0.37f;
-        bw.y = dampL.y = dampR.y = 0.f; lOut = rOut = 0.f; la = 0.f; lb = 0.37f; cTone = -1.f; cHpf = -1.f; cMode = -1;
+        chL.clear(); chR.clear(); tera.clear();
+        bw.y = dampL.y = dampR.y = 0.f; octLp[0].y = octLp[1].y = octDc[0].y = octDc[1].y = fbLp.y = 0.f;
+        lOut = rOut = 0.f; la = 0.f; lb = 0.37f; cTone = -1.f; cHpf = -1.f; cMode = -1; cph = 0.f;
+        env = genv = svLp = svBp = tenv = 0.f; holdCnt = 0; gOpen = false;
+        octLp[0].set(3500.f, rate); octLp[1].set(3500.f, rate); octDc[0].set(70.f, rate); octDc[1].set(70.f, rate); fbLp.set(5200.f, rate);
         hp.init();
-        inG.init(0.f, 25.f, rate); decayS.init(0.5f, 60.f, rate);
+        inG.init(0.f, 25.f, rate); decayS.init(0.5f, 60.f, rate); gateS.init(0.f, 5.f, rate);
     }
-    // mode 0 NOCTURNE, 1 PLATE, 2 SPRING
-    inline void run(float& L, float& R, bool on, int mode, float mix, float decayK, float tone, float mod, float hpfHz, float preMs)
+    // mode 0 NOCTURNE, 1 GATED, 2 SOFT, 3 TERA
+    inline void run(float& L, float& R, bool on, int mode, float mix, float decayK, float tone, float mod, float hpfHz, float preMs,
+                    float gateI, float symph, float teraT, bool frz)
     {
         if (tone != cTone || mode != cMode)
         {
             cTone = tone; cMode = mode;
-            const float fc = mode == 1 ? 1800.f * exp2_(tone * 2.8f) : (mode == 0 ? 1100.f * exp2_(tone * 3.4f) : 900.f * exp2_(tone * 3.3f));
+            const float fc = mode == 1 ? 2400.f * exp2_(tone * 2.6f) : (mode == 0 ? 1100.f * exp2_(tone * 3.4f) : 1500.f * exp2_(tone * 3.0f));
             const float fm = fc > sr * 0.42f ? sr * 0.42f : fc;
-            dampL.set(fm, sr); dampR.set(fm, sr); sp[0].lp.set(fm, sr); sp[1].lp.set(fm, sr);
+            dampL.set(fm, sr); dampR.set(fm, sr);
+            { const float fo = fm < 4500.f ? fm : 4500.f; octLp[0].set(fo, sr); octLp[1].set(fo, sr); }
             bw.set(fm * 3.f > sr * 0.4f ? sr * 0.4f : fm * 3.f, sr);
         }
         if (hpfHz != cHpf) { cHpf = hpfHz; hp.c = bqHP(hpfHz, 0.7f, sr); }
         inG.t = on ? 1.f : 0.f; const float ig = inG.tick();
 
-        float x = hp.run((L + R) * 0.5f * ig);
-        float pdl = preMs * 0.001f * sr; if (pdl < 1.f) pdl = 1.f; if (pdl > 16000.f) pdl = 16000.f;
-        const float pd = pre.tap(pdl); pre.push(x);
+        const float xin = hp.run((L + R) * 0.5f * ig);
         float wL, wR, wg;
 
-        if (mode == 2)
+        if (mode == 3)
         {
-            // two springs of slightly different length; mod moves their length and dispersion (the "boing")
-            const float fbk = 0.30f + 0.55f * decayK;
-            sp[0].ph += 0.55f / sr; if (sp[0].ph >= 1.f) sp[0].ph -= 1.f;
-            sp[1].ph += 0.71f / sr; if (sp[1].ph >= 1.f) sp[1].ph -= 1.f;
-            const float a = 0.52f + 0.20f * mod;
-            const float l0 = 0.0305f * sr * (1.f + 0.010f * mod * sin2pi(sp[0].ph));
-            const float l1 = 0.0391f * sr * (1.f + 0.013f * mod * sin2pi(sp[1].ph));
-            const float s0 = sp[0].run(pd, fbk, a, l0), s1 = sp[1].run(pd, fbk * 0.96f, a * 0.82f, l1);
-            wL = s0 + 0.2f * s1; wR = s1 - 0.2f * s0; wg = 1.75f;
+            // envelope of the playing, resonant filter that follows it, multitap delay with growing spacing
+            const float ax = xin < 0.f ? -xin : xin;
+            tenv += (ax > tenv ? 0.01f * 48000.f / sr * 4.f : 0.0003f * 48000.f / sr) * (ax - tenv);
+            const float en = tenv > 0.5f ? 1.f : tenv * 2.f;
+            float fcf = 380.f * exp2_(tone * 3.3f) * (1.f + 4.f * mod * en);
+            if (fcf > sr * 0.16f) fcf = sr * 0.16f;
+            const float f = 2.f * sin2pi(fcf / sr * 0.5f);            // 2 sin(pi fc / sr)
+            const float q = 0.45f;                                    // damping (resonance about 2.2)
+            const float hpv = (frz ? 0.f : xin) - svLp - q * svBp;
+            svBp += f * hpv; svLp += f * svBp;
+            const float fin = svBp + 0.4f * svLp;
+            static const float kSp[NTAP] = { 1.0f, 1.6f, 2.4f, 3.4f, 4.7f, 6.3f, 8.3f, 10.8f };
+            static const float kSr[NTAP] = { 1.27f, 2.0f, 2.9f, 4.1f, 5.5f, 7.3f, 9.6f, 12.4f };
+            const float base = (0.012f + 0.078f * teraT) * sr;
+            float sL = 0.f, sR = 0.f, sAll = 0.f, wgt = 1.f, wsum = 0.f;
+            for (int k = 0; k < NTAP; ++k)
+            {
+                float d = base * kSp[k]; if (d > 130000.f) d = 130000.f;
+                float dr = base * kSr[k]; if (dr > 130000.f) dr = 130000.f;
+                const float t = tera.tap(d) * wgt, tr = tera.tap(dr) * wgt;
+                sL += t; sR += tr; sAll += 0.5f * (t + tr); wsum += wgt; wgt *= 0.88f;
+            }
+            float fbk = frz ? 0.9985f : 0.42f + 0.52f * decayK;
+            float fb = fbLp.run(sAll / wsum) * fbk;
+            tera.push(ftanh((frz ? 0.f : fin) + fb));
+            wL = sL * 2.1f; wR = sR * 2.1f; wg = 1.0f;
         }
         else
         {
+            float pdl = preMs * 0.001f * sr; if (pdl < 1.f) pdl = 1.f; if (pdl > 16000.f) pdl = 16000.f;
+            const float pd = pre.tap(pdl); pre.push(xin);
             const bool noct = mode == 0;
-            decayS.t = noct ? 0.55f + 0.38f * decayK : 0.28f + 0.60f * decayK; const float decay = decayS.tick();
-            float e1 = 0.f, e2 = 0.f;
+            decayS.t = noct ? 0.55f + 0.38f * decayK : (mode == 1 ? 0.62f + 0.30f * decayK : 0.28f + 0.60f * decayK); const float decay = decayS.tick();
+            float e1 = 0.f, e2 = 0.f, x;
             if (noct)
             {
                 float l1 = 0.19f * sr, l2 = 0.37f * sr; if (l1 > 32000.f) l1 = 32000.f; if (l2 > 32000.f) l2 = 32000.f;
@@ -794,7 +810,7 @@ struct Reverb
 
             la += (noct ? 0.9f : 0.7f) / sr; if (la >= 1.f) la -= 1.f;
             lb += (noct ? 1.1f : 0.9f) / sr; if (lb >= 1.f) lb -= 1.f;
-            const float exc = (noct ? 5.f + 32.f * mod : 1.f + 9.f * mod) * r;
+            const float exc = (noct ? 5.f + 32.f * mod : (mode == 1 ? 1.f + 3.f * mod : 1.f + 9.f * mod)) * r;
             float v = apass(m0, x + decay * rOut + kDen, 672.f * r + exc * sin2pi(la), 0.7f);
             float d1 = dl1.tap(4453.f * r); dl1.push(v);
             float a = apass(al2, dampL.run(d1) * decay, 1800.f * r, 0.5f);
@@ -811,6 +827,38 @@ struct Reverb
                - dr1.tap(2111.f * r) - ar2.tap(335.f * r) - dr2.tap(121.f * r);
             if (noct) { wL += 0.30f * e1; wR += 0.30f * e2; }
             wg = noct ? 0.80f : 0.90f;
+
+            if (mode == 1)
+            {
+                // GATED: the gate follows the input; Gate sets how short the hold and how sharp the cut
+                const float ax = xin < 0.f ? -xin : xin;
+                env += (ax > env ? 0.2f : 0.0008f * 48000.f / sr) * (ax - env);
+                if (env > 0.02f) { gOpen = true; holdCnt = (int)((0.38f - 0.33f * gateI) * sr); }
+                else if (holdCnt > 0) --holdCnt; else gOpen = false;
+                gateS.t = gOpen ? 1.f : 0.f;
+                gateS.a = opCoef(gOpen ? 1.5f : 90.f - 82.f * gateI, sr);
+                const float gg = gateS.tick();
+                wL *= gg; wR *= gg; wg = 1.2f;
+            }
+            else if (mode == 2)
+            {
+                // SOFT: plate -> (dry | chorus | octave up)
+                cph += (0.25f + 1.0f * mod) / sr; if (cph >= 1.f) cph -= 1.f;
+                const float dep = (1.0f + 2.5f * mod) * 0.001f * sr;
+                float cl = 0.f, cr = 0.f;
+                chL.push(wL); chR.push(wR);
+                for (int k = 0; k < 3; ++k)
+                {
+                    const float ph = cph + 0.3333f * (float)k;
+                    const float bs = (0.011f + 0.0055f * (float)k) * sr;
+                    cl += chL.tap(bs + dep * sin2pi(ph)); cr += chR.tap(bs + dep * sin2pi(ph + 0.5f));
+                }
+                float ol = wL < 0.f ? -wL : wL, orr = wR < 0.f ? -wR : wR;
+                ol -= octDc[0].run(ol); orr -= octDc[1].run(orr);
+                ol = octLp[0].run(ol) * 2.2f; orr = octLp[1].run(orr) * 2.2f;
+                wL = wL + 0.33f * cl + symph * ol; wR = wR + 0.33f * cr + symph * orr;
+                wg = 0.80f;
+            }
         }
         const float dry = 1.f - 0.6f * mix, g = mix * wg;
         L = L * dry + wL * g; R = R * dry + wR * g;
@@ -838,6 +886,7 @@ enum Param
     P_DLY, P_DTIME, P_DFB, P_HALO, P_DMIX,
     P_REV, P_RMODE, P_RMIX, P_RDECAY, P_RTONE, P_RMOD, P_RHPF, P_RPRE,
     P_AGG,                       // DIRTY only: Revv style AGGRESSION switch (OFF, GREEN, BLUE, RED)
+    P_RGATE, P_RSYMPH, P_RTIME, P_RFRZ,   // Space: GATED intensity, SOFT octave-up, TERA tap spacing and freeze
     P_COUNT
 };
 const int kAmps = 2;
@@ -848,7 +897,7 @@ struct ParamSpec { const char* name; const char* unit; int kind; float lo, hi, d
 
 const char* const kToneN[]  = { "DIRTY", "CLEAN" };
 const char* const kAggN[] = { "OFF", "GREEN", "BLUE", "RED" };
-const char* const kRModeN[] = { "NOCTURNE", "PLATE", "SPRING" };
+const char* const kRModeN[] = { "NOCTURNE", "GATED", "SOFT", "TERA" };
 const char* const kOModeN[] = { "POLY", "RAGE" };
 // Picture shown in the middle of the AMP page: 0 = blank (the static pose of the selected amp shows),
 // 1..8 = DIRTY frames, 9..14 = CLEAN frames. The plugin steps it by itself (see Engine::process).
@@ -916,7 +965,7 @@ const ParamSpec kSpec[P_COUNT] = {
     { "Time Halo", "%", K_FLOAT, 0, 100, 45, 0, 0, 0 },
     { "Time Level", "%", K_FLOAT, 0, 60, 22, 0, 0, 0 },
     { "Space", "", K_BOOL, 0, 1, 0, 0, 0, 0 },
-    { "Space Mode", "", K_CHOICE, 0, 2, 1, 3, kRModeN, 0 },
+    { "Space Mode", "", K_CHOICE, 0, 3, 0, 4, kRModeN, 0 },
     { "Space Level", "%", K_FLOAT, 0, 100, 30, 0, 0, 0 },
     { "Space Decay", "%", K_FLOAT, 0, 100, 55, 0, 0, 0 },
     { "Space Tone", "%", K_FLOAT, 0, 100, 55, 0, 0, 0 },
@@ -924,6 +973,10 @@ const ParamSpec kSpec[P_COUNT] = {
     { "Space HPF", "Hz", K_LOG, 20, 800, 80, 0, 0, 0 },
     { "Space Pre-Delay", "ms", K_FLOAT, 0, 100, 12, 0, 0, 0 },
     { "Aggression", "", K_CHOICE, 0, 3, 0, 4, kAggN, 0 },
+    { "Space Gate", "%", K_FLOAT, 0, 100, 60, 0, 0, 0 },
+    { "Space Symph", "%", K_FLOAT, 0, 100, 40, 0, 0, 0 },
+    { "Space Tera Time", "%", K_FLOAT, 0, 100, 50, 0, 0, 0 },
+    { "Space Freeze", "", K_BOOL, 0, 1, 0, 0, 0, 0 },
 };
 static_assert(sizeof(kSpec) / sizeof(kSpec[0]) == P_COUNT, "spec/enum mismatch");
 
@@ -1064,6 +1117,7 @@ struct Engine
         const float radRate = P(P_RADRATE), radDepth = pv[P_RADDEPTH];
         const bool revOn = P(P_REV) > 0.5f; const int rMode = (int)P(P_RMODE);
         const float rMix = pv[P_RMIX], rDecay = pv[P_RDECAY], rTone = pv[P_RTONE], rMod = pv[P_RMOD], rHpf = P(P_RHPF), rPre = P(P_RPRE);
+        const float rGate = pv[P_RGATE], rSym = pv[P_RSYMPH], rTime = pv[P_RTIME]; const bool rFrz = P(P_RFRZ) > 0.5f;
         const bool dlyOn = P(P_DLY) > 0.5f;
         const float dTime = P(P_DTIME), dFb = P(P_DFB) * 0.01f, dHalo = pv[P_HALO], dMix = P(P_DMIX) * 0.01f;
 
@@ -1088,7 +1142,7 @@ struct Engine
             float L, R;
             chorus.run(y, L, R, radRate, radDepth, sr, radMix);
             halo.run(L, R, dlyOn, dTime, dFb, dHalo, dMix, sr);
-            rev.run(L, R, revOn, rMode, rMix, rDecay, rTone, rMod, rHpf, rPre);
+            rev.run(L, R, revOn, rMode, rMix, rDecay, rTone, rMod, rHpf, rPre, rGate, rSym, rTime, rFrz);
             const float g = level.tick();
             L = dcL.run(L) * g; R = dcR.run(R) * g;
             L = soft(L); R = soft(R);
@@ -1236,7 +1290,7 @@ iptr dispatch(AEffect* a, i32 op, i32 index, iptr value, void* ptr, float opt)
         case effGetEffectName: cpy(s, "MetalGuy", 32); return 1;
         case effGetProductString: cpy(s, "MetalGuy", 32); return 1;
         case effGetVendorString: cpy(s, "Doctor Disco", 64); return 1;
-        case effGetVendorVersion: return 1800;
+        case effGetVendorVersion: return 1900;
         case effGetTailSize: return 0;
         case effGetVstVersion: return 2400;
         case effStartProcess: case effStopProcess: return 0;
@@ -1266,7 +1320,7 @@ MD_EXPORT AEffect* VSTPluginMain(HostCallback cb)
     f.setParameter = setParam; f.getParameter = getParam;
     f.numPrograms = kNumPrograms; f.numParams = P_COUNT; f.numInputs = 2; f.numOutputs = 2;
     f.flags = effFlagsCanReplacing; f.initialDelay = e.gate.lookN;
-    f.object = inst; f.uniqueID = 0x44644d67; f.version = 1800;
+    f.object = inst; f.uniqueID = 0x44644d67; f.version = 1900;
     f.processReplacing = procRep; f.processDoubleReplacing = 0;
     return &f;
 }

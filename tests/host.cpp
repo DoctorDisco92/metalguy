@@ -1,6 +1,6 @@
 // Tiny VST2 host for offline testing: loads the plugin through its real
 // VSTPluginMain entry point and drives it in MPC-sized blocks.
-//   host lib.so in.f32 out.f32 sr [-b block] [-l] [-p log.txt] [-t frame idx] [idx=value ...]
+//   host lib.so in.f32 out.f32 sr [-b block] [-l] [-p log.txt] [-t frame idx] [-a idx=value@sample ...] [idx=value ...]
 // in.f32  : mono float32 (fed to both channels, or left only with -l)
 // out.f32 : stereo interleaved float32
 // idx=value are normalised (0..1) parameter values; "prog=N" selects a program.
@@ -32,13 +32,14 @@ int main(int argc, char** argv)
     if (!fx || fx->magic != kEffectMagic) { fprintf(stderr, "bad effect\n"); return 1; }
     float sr = (float)atof(argv[4]);
     int block = 128; bool leftOnly = false; const char* plog = 0;
-    std::vector<std::pair<int, float>> sets; int prog = -1;
+    std::vector<std::pair<int, float>> sets; std::vector<std::pair<long, std::pair<int, float>>> autos; int prog = -1;
     for (int i = 5; i < argc; ++i)
     {
         if (!strcmp(argv[i], "-b")) block = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-l")) leftOnly = true;
         else if (!strcmp(argv[i], "-p")) plog = argv[++i];
         else if (!strcmp(argv[i], "-t")) sscanf(argv[++i], "%d", &tIdx[0]);
+        else if (!strcmp(argv[i], "-a")) { int idx; float v; long at; if (sscanf(argv[++i], "%d=%f@%ld", &idx, &v, &at) == 3) autos.push_back({ at, { idx, v } }); }
         else if (!strncmp(argv[i], "prog=", 5)) prog = atoi(argv[i] + 5);
         else { int idx; float v; if (sscanf(argv[i], "%d=%f", &idx, &v) == 2) sets.push_back({ idx, v }); }
     }
@@ -58,6 +59,7 @@ int main(int argc, char** argv)
     for (long p = 0; p < n; p += block)
     {
         int m = (int)(n - p < block ? n - p : block);
+        for (auto& a : autos) if (a.first >= p && a.first < p + m) fx->setParameter(fx, a.second.first, a.second.second);
         for (int i = 0; i < m; ++i) { il[i] = in[p + i]; ir[i] = leftOnly ? 0.f : in[p + i]; }
         float* ins[2] = { il.data(), ir.data() }; float* outs[2] = { ol.data(), orr.data() };
         fx->processReplacing(fx, ins, outs, m);

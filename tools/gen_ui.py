@@ -5,6 +5,7 @@ import copy, json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from params import P
 import pedals as PD
+import rack as RK
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 COLX = [23, 343, 663, 983]
@@ -126,8 +127,42 @@ def _knob_def(defs, key, cw, ch, knob, value, vsize):
 
 def compact_def(defs):
     _knob_def(defs, 'knobPedal', PD.CELL_W, 112, '15 0 80 80', '0 84 110 26', 17.0)
+    _knob_def(defs, 'knobRack', RK.CELL_W, 72, '17 0 48 48', '0 52 82 20', 14.0)
+    _knob_def(defs, 'knobRackS', 70, 72, '11 0 48 48', '0 52 70 20', 13.0)
     _knob_def(defs, 'knobAmp', PD.SK_CELL, 98, '14 0 56 56', '0 68 85 22', 15.0)
     return defs
+
+
+def rack_page():
+    comps = [image('bg', 'rackbg.png', (0, 0, 1280, 628))]
+    pos = {}
+    for u in RK.layout():
+        comps.append(image(f"unit {u['id']}", f"rack_{u['id']}.png", (u['x'], u['y'], RK.UW, RK.UH)))
+        for it in u['items']:
+            if it['kind'] == 'k':
+                comps.append(comp(f"{u['id']} {it['label'].lower()}", 'knobRack' if it['w'] == RK.CELL_W else 'knobRackS', {"version": 1, "handleName": "Data"},
+                                  (u['x'] + it['x'], u['y'] + RK.KNOB_Y, it['w'], 72), remap=P[it['key']], hw=True))
+                pos[it['key']] = (u['x'] + it['x'], u['y'], it['w'])
+            elif it['kind'] == 't':
+                comps.append(button(f"{u['id']} {it['label'].lower()}", 'rs_frz', (u['x'] + it['x'], u['y'] + RK.SWY, it['w'], RK.SWH), P[it['key']]))
+            elif it['kind'] == 's':
+                n = len(it['opts'])
+                for i, o in enumerate(it['opts']):
+                    comps.append(button(f"{u['id']} {it['label'].lower()} {o}", f'rs_{o}', (u['x'] + it['x'] + i * (it['w1'] + 2), u['y'] + RK.SWY, it['w1'], RK.SWH), P[it['key']], i, n))
+        on = RK.ON
+        comps.append(button(f"{u['id']} on-off", 'rack_on', (u['x'] + on['x'], u['y'] + on['y'], on['w'], on['h']), P[u['foot']]))
+    return comps, pos
+
+
+def rack_banks(pos, banks):
+    """Q-Link outline per bank: the rectangle around the knobs of that bank's parameters."""
+    out = []
+    for names in banks:
+        pts = [pos[P_] for P_ in names]
+        x1 = min(p[0] for p in pts); x2 = max(p[0] + p[2] for p in pts)
+        y1 = min(p[1] for p in pts); y2 = max(p[1] for p in pts) + RK.UH
+        out.append(f"{x1 - 2} {y1 + 2} {x2 - x1 + 4} {y2 - y1 - 4}")
+    return out
 
 
 def pedal_page(keys):
@@ -165,6 +200,10 @@ def pedal_banks(keys):
     return out
 
 
+# Q-Link banks of the FX RACK tab (max 4 per tab)
+RACK_BANKS = [['FDRIVE', 'FTONE', 'FLEVEL', 'FMID'], ['DTIME', 'DMIX', 'DFB', 'HALO'], ['RTONE', 'RMIX', 'RDECAY', 'RMOD'], ['RADRATE', 'RADDEPTH', 'RADMIX']]
+
+
 def build():
     # ---- AMP (the pedal face, with the animated character in the middle)
     amp = [image('panel', 'panel.png', (0, 0, 1280, 628))]
@@ -200,12 +239,11 @@ def build():
         amp.append(comp(f"amp {lab.lower()}", 'knobAmp', {"version": 1, "handleName": "Data"},
                         (int(x0 + i * PD.SK_CELL), st['y'] + 82, PD.SK_CELL, 98), remap=P[key], hw=True))
 
-    pre = pedal_page(PD.PAGES['PRE'])
-    tse = pedal_page(PD.PAGES['TIME + SPACE'])
+    rack, rpos = rack_page()
 
     defs = compact_def(json.load(open(os.path.join(HERE, 'ui_defs.json'))))
     repl = []   # every read-out (note, cents, ...) is plain parameter text from the plugin
-    tabs = [tab('AMP', 0, amp), tab('PRE', 1, pre, pedal_banks(PD.PAGES['PRE'])), tab('TIME + SPACE', 2, tse, pedal_banks(PD.PAGES['TIME + SPACE']))]
+    tabs = [tab('AMP', 0, amp), tab('FX RACK', 1, rack, rack_banks(rpos, RACK_BANKS))]
     return {"pageData": {"version": 1, "componentDefinitions": defs, "replacementStrings": repl,
                          "info": {"version": 1, "type": "CompleteDescription"}, "tabs": tabs}}
 
@@ -221,8 +259,7 @@ def qlinks():
             for i, n in enumerate(names): r["Q-Links"][f"Q-Link {b * 4 + i + 1}"] = P[n]
         return r
     screen = [row(1, []),
-              bank_row(2, [['COMP'], ['FDRIVE', 'FTONE', 'FLEVEL', 'FMID'], ['ODIR', 'OCT1', 'OCTUP'], ['ORDIST', 'ORTONE', 'ORLVL', 'ORGATE']]),
-              bank_row(3, [['RADRATE', 'RADDEPTH', 'RADMIX'], ['DTIME', 'DMIX', 'DFB', 'HALO'], ['RTONE', 'RMIX', 'RDECAY'], ['RMOD', 'RPRE', 'RHPF']])]
+              bank_row(2, RACK_BANKS)]
     prog = ['DRIVE', 'BASS', 'TREB', 'VOL', 'RADMIX', 'RADRATE', 'DTIME', 'DMIX',
             'RMIX', 'RDECAY', 'FLEVEL', 'OCT1', 'OCTUP', 'ODIR', 'COMP', 'INGAIN']
     return {"version": 4, "info": {"version": 1, "type": "CompleteDescription"},
