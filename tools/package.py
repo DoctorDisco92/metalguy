@@ -5,7 +5,7 @@ import json, os, shutil, subprocess, sys, zipfile, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from params import P
-VER = '2.1.0'
+VER = '2.2.0'
 NAME = 'Doctor Disco - VST - MetalGuy'
 
 
@@ -23,7 +23,7 @@ def main():
             "knobs": [{"parameter": P['FDRIVE'], "label": "Boost Drive"}, {"parameter": P['FLEVEL'], "label": "Boost Level"}, {"parameter": P['COMP'], "label": "Comp Mix"}],
             "shiftKnobs": [{"parameter": P['DTIME'], "label": "Time Delay"}, {"parameter": P['RMIX'], "label": "Space Level"}, {"parameter": P['TONE'], "label": "Tone"}],
             "file32": "VST/metalguy-arm32.so", "file64": "VST/metalguy-arm64.so",
-            "description": "MetalGuy: Rockman X100 style insert processor. Chain: Hi-Z > gate > compressor > octaver (poly, or Angry Orange style distortion) > Fluff Drive style pedal > amp (DIRTY with CUT switch, or CLEAN) > cab > RAD chorus > Halo delay > Space reverb (Nocturne, Gated, Tera), with an animated character on the AMP page and amp-head and FX rack pages.",
+            "description": "MetalGuy: Rockman X100 style insert processor. Chain: Hi-Z > gate > compressor > octaver (poly, or Angry Orange style distortion) > Fluff Drive style pedal > amp (DIRTY with CUT switch, or CLEAN) > cab > RAD chorus > Time delay (Halo with 5 rhythms and tempo sync, or Crystal) > Space reverb (Nocturne, Plate, Bloom) > Vibe radio/vinyl, with an animated character on the AMP page and amp-head and FX rack pages.",
             "author": "Doctor Disco", "url": "https://github.com/DoctorDisco92/metalguy", "license": "MIT"}
     json.dump(meta, open(os.path.join(top, 'plugin.json'), 'w'), indent=2)
     open(os.path.join(top, 'version.xml'), 'w').write(

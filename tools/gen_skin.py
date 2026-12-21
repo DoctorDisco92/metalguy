@@ -263,11 +263,11 @@ def make_panel():
     for txt, cx in (('CLEAN', 195), ('DIRTY', 1085)):
         lab = small_label(txt, fs=30)
         img.alpha_composite(lab, (cx - lab.width // 2, 376))
-    # VIBE MIX: a dark well for the knob and its caption (the knob and the value are MPC components on top)
+    # VIBE TONE: a dark well for the knob and its caption (the knob and the value are MPC components on top)
     d = ImageDraw.Draw(img)
     d.ellipse((1048, 326, 1104, 382), fill=(14, 14, 16, 255), outline=(60, 60, 66, 255), width=3)
-    cap = small_label('MIX', fs=20, spacing=4)
-    img.alpha_composite(cap, (1184, 342))
+    cap = small_label('TONE', fs=20, spacing=4)
+    img.alpha_composite(cap, (1164, 342))
     return rounded_frame(img.convert('RGB'))
 
 
@@ -498,22 +498,22 @@ def rack_unit_art(u):
     lab = (210, 214, 224); sm = pfont(11 * SS)
     for it in u['items']:
         if it['kind'] == 'sep':
-            d.line((it['x'] * SS, 14 * SS, it['x'] * SS, (h - 14) * SS), fill=(110, 112, 120, 255), width=2 * SS)
+            d.line((it['x'] * SS, 10 * SS, it['x'] * SS, (h - 10) * SS), fill=(110, 112, 120, 255), width=2 * SS)
         elif it['kind'] == 'k':
             cx = (it['x'] + it['w'] / 2) * SS
             kc = RK.KEY_RGB.get(it['key'])
-            ctext(d, cx, 6 * SS, it['label'], sm, kc or lab, 1 * SS)
+            ctext(d, cx, 0 * SS, it['label'], sm, kc or lab, 1 * SS)
             cy = (RK.KNOB_Y + RK.KNOB / 2) * SS
-            d.ellipse((cx - 29 * SS, cy - 29 * SS, cx + 29 * SS, cy + 29 * SS), fill=(10, 10, 12, 255), outline=(kc or (90, 92, 100)) + (255,), width=(3 if kc else 2) * SS)
-            d.rounded_rectangle((cx - 34 * SS, 76 * SS, cx + 34 * SS, 93 * SS), radius=6 * SS, fill=(10, 10, 12, 235), outline=(70, 72, 80, 255), width=SS)
+            d.ellipse((cx - 26 * SS, cy - 26 * SS, cx + 26 * SS, cy + 26 * SS), fill=(10, 10, 12, 255), outline=(kc or (90, 92, 100)) + (255,), width=(3 if kc else 2) * SS)
+            d.rounded_rectangle((cx - 34 * SS, 65 * SS, cx + 34 * SS, 82 * SS), radius=6 * SS, fill=(10, 10, 12, 235), outline=(70, 72, 80, 255), width=SS)
         elif it['kind'] == 't':
             tc = RK.KEY_RGB.get(it['key'])
             d.rounded_rectangle(((it['x'] - 4) * SS, (RK.SWY - 4) * SS, (it['x'] + it['w'] + 4) * SS, (RK.SWY + RK.SWH + 4) * SS), radius=7 * SS, fill=(10, 10, 12, 255), outline=(tc or (70, 72, 80)) + (255,), width=(2 if tc else 1) * SS)
         else:
-            if it['cap']: ctext(d, (it['x'] + it['w'] / 2) * SS, 6 * SS, it['label'], sm, RK.KEY_RGB.get(it['key']) or lab, 1 * SS)
+            if it['cap']: ctext(d, (it['x'] + it['w'] / 2) * SS, 0 * SS, it['label'], sm, RK.KEY_RGB.get(it['key']) or lab, 1 * SS)
             d.rounded_rectangle(((it['x'] - 4) * SS, (RK.SWY - 4) * SS, (it['x'] + it['w'] + 4) * SS, (RK.SWY + RK.SWH + 4) * SS), radius=7 * SS, fill=(10, 10, 12, 255), outline=(70, 72, 80, 255), width=SS)
     on = RK.ON
-    ctext(d, (on['x'] + on['w'] / 2) * SS, (on['y'] - 20) * SS, 'ON / OFF', pfont(11 * SS), lab, 1.5 * SS)
+    if u.get('foot'): ctext(d, (on['x'] + on['w'] / 2) * SS, (on['y'] - 20) * SS, 'ON / OFF', pfont(11 * SS), lab, 1.5 * SS)
     return img.resize((w, h), Image.LANCZOS)
 
 
@@ -569,11 +569,11 @@ def build(outdir):
     for u in RK.layout(): save(rack_unit_art(u), outdir, f'rack_{u["id"]}.png')
     save(rack_bg(), outdir, 'rackbg.png')
     for on in (False, True):
-        save(stamped('FREEZE', (60, RK.SWH), fs=10, spacing=0, on=on, led=False, tint=RK.TERA_RGB, glow_rgb=RK.TERA_RGB), outdir, f'rs_frz_{"on" if on else "off"}.png')
-        save(stamped('ON', (RK.ON['w'], RK.ON['h']), fs=22, spacing=3, on=on), outdir, f'rack_on_{"on" if on else "off"}.png')
+                save(stamped('ON', (RK.ON['w'], RK.ON['h']), fs=22, spacing=3, on=on), outdir, f'rack_on_{"on" if on else "off"}.png')
     for key, txt, w, fs, sp in (('pre', 'PRE', 3, 14, 1), ('off', 'OFF', 3, 14, 1), ('post', 'POST', 3, 12, 1), ('gof', 'OFF', 3, 14, 1),
                                 ('glow', 'LOW', 3, 14, 1), ('ghigh', 'HIGH', 3, 12, 0), ('rnoct', 'NOCT', 3, 12, 0), ('rplate', 'PLATE', 3, 10, 0),
-                                ('rtera', 'TERA', 3, 12, 0), ('dhalo', 'HALO', 2, 14, 1), ('dcrystal', 'CRYSTAL', 2, 11, 0),
+                                ('rbloom', 'BLOOM', 3, 10, 0), ('hq', 'QTR', 3, 12, 0), ('hd', 'DOT 8', 3, 11, 0), ('hh', 'HALO', 3, 12, 0), ('hb', 'BBD', 3, 12, 0), ('ht', 'TAPE', 3, 12, 0),
+                                ('yfree', 'FREE', 3, 11, 0), ('yhost', 'HOST', 3, 11, 0), ('yman', 'MAN', 3, 12, 0), ('dhalo', 'HALO', 2, 14, 1), ('dcrystal', 'CRYSTAL', 2, 11, 0),
                                 ('ssh', 'SHORT', 3, 10, 0), ('smd', 'MED', 3, 12, 0), ('slg', 'LONG', 3, 12, 0), ('classic', 'CLASSIC', 2, 12, 0), ('lowb', 'BOOST', 2, 13, 0),
                                 ('v9', '9V', 2, 18, 2), ('v18', '18V', 2, 18, 2), ('poly', 'POLY', 2, 15, 1), ('orange', 'RAGE', 2, 15, 1)):
         for on in (False, True):

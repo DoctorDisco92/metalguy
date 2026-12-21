@@ -12,7 +12,7 @@ from params import P, COUNT
 # the explicit DRIVE0..GTHR3 names always work too.
 _CHAN = dict(DRIVE='DRIVE', BASS='BASS', MID='MID', TREB='TREB', VOL='VOL', LEVEL='VOL', GTHR='GTHR')
 
-def run(x, params=None, sr=SR, block=128, left_only=False, prog=None, log=False, lib=LIB, auto=()):
+def run(x, params=None, sr=SR, block=128, left_only=False, prog=None, log=False, lib=LIB, auto=(), env=None):
     """x mono float32 -> (L, R[, paramlog]). params: {name: normalised 0..1}."""
     d = tempfile.mkdtemp()
     fi, fo, fl = (os.path.join(d, n) for n in ('i', 'o', 'l'))
@@ -28,7 +28,7 @@ def run(x, params=None, sr=SR, block=128, left_only=False, prog=None, log=False,
         elif k in _CHAN: k = '%s%d' % (_CHAN[k], ch)
         args.append('%d=%.6f' % (P[k], v))
     for k, v, at in auto: args += ['-a', '%d=%.6f@%d' % (P[k], v, at)]   # (name, value, sample): set mid-run
-    subprocess.run(args, check=True)
+    subprocess.run(args, check=True, env=dict(os.environ, **(env or {})))
     o = np.fromfile(fo, np.float32).reshape(-1, 2)
     if log:
         lg = np.loadtxt(fl)

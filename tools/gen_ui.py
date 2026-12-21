@@ -178,7 +178,7 @@ def rack_page():
                 for i, o in enumerate(it['opts']):
                     comps.append(button(f"{u['id']} {it['label'].lower()} {o}", f'rs_{o}', (u['x'] + it['x'] + i * (it['w1'] + 2), u['y'] + RK.SWY, it['w1'], RK.SWH), P[it['key']], i, n))
         on = RK.ON
-        comps.append(button(f"{u['id']} on-off", 'rack_on', (u['x'] + on['x'], u['y'] + on['y'], on['w'], on['h']), P[u['foot']]))
+        if u['foot']: comps.append(button(f"{u['id']} on-off", 'rack_on', (u['x'] + on['x'], u['y'] + on['y'], on['w'], on['h']), P[u['foot']]))
     return comps, pos
 
 
@@ -242,7 +242,7 @@ def build():
     amp.append(button('boost', 'tog_boost', (88, 22 + 78 * 3, 220, 64), P['BOOST']))
     for i, (n, pa) in enumerate((('chorus', 'RAD'), ('time', 'DLY'), ('space', 'REV'), ('vibe', 'VIBE'))):
         amp.append(button(f"top {n}", f"top_{n}", (1042, 22 + 78 * i, 200, 64), P[pa]))
-    amp.append(comp('vibe mix', 'knobVibe', {"version": 1, "handleName": "Data"}, (1050, 328, 140, 52), remap=P['VMIX'], hw=True))
+    amp.append(comp('vibe tone', 'knobVibe', {"version": 1, "handleName": "Data"}, (1050, 328, 140, 52), remap=P['VTONE'], hw=True))
     amp.append(button('foot clean', 'foot_clean', (110, 412, 170, 170), P['TONE'], 1, 2))
     amp.append(button('foot dirty', 'foot_dirty', (1000, 412, 170, 170), P['TONE'], 0, 2))
     # The window in the middle: a bezel, then the static pose of the selected amp (follows the Tone parameter, which the player
@@ -276,7 +276,7 @@ def qlinks():
         for b, names in enumerate(banks):
             for i, n in enumerate(names): r["Q-Links"][f"Q-Link {b * 4 + i + 1}"] = P[n]
         return r
-    screen = [row(1, ['VMIX']),
+    screen = [row(1, ['VTONE']),
               bank_row(2, HEAD_BANKS),
               bank_row(3, RACK_BANKS)]
     prog = ['DRIVE', 'BASS', 'TREB', 'VOL', 'RADMIX', 'RADRATE', 'DTIME', 'DMIX',
