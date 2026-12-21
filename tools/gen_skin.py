@@ -262,7 +262,12 @@ def make_panel():
     img.alpha_composite(lg, ((W - lg.width) // 2, 470 - lg.height // 2))
     for txt, cx in (('CLEAN', 195), ('DIRTY', 1085)):
         lab = small_label(txt, fs=30)
-        img.alpha_composite(lab, (cx - lab.width // 2, 360))
+        img.alpha_composite(lab, (cx - lab.width // 2, 376))
+    # VIBE MIX: a dark well for the knob and its caption (the knob and the value are MPC components on top)
+    d = ImageDraw.Draw(img)
+    d.ellipse((1048, 326, 1104, 382), fill=(14, 14, 16, 255), outline=(60, 60, 66, 255), width=3)
+    cap = small_label('MIX', fs=20, spacing=4)
+    img.alpha_composite(cap, (1184, 342))
     return rounded_frame(img.convert('RGB'))
 
 
@@ -505,7 +510,7 @@ def rack_unit_art(u):
             tc = RK.KEY_RGB.get(it['key'])
             d.rounded_rectangle(((it['x'] - 4) * SS, (RK.SWY - 4) * SS, (it['x'] + it['w'] + 4) * SS, (RK.SWY + RK.SWH + 4) * SS), radius=7 * SS, fill=(10, 10, 12, 255), outline=(tc or (70, 72, 80)) + (255,), width=(2 if tc else 1) * SS)
         else:
-            if it['cap']: ctext(d, (it['x'] + it['w'] / 2) * SS, 6 * SS, it['label'], sm, lab, 1 * SS)
+            if it['cap']: ctext(d, (it['x'] + it['w'] / 2) * SS, 6 * SS, it['label'], sm, RK.KEY_RGB.get(it['key']) or lab, 1 * SS)
             d.rounded_rectangle(((it['x'] - 4) * SS, (RK.SWY - 4) * SS, (it['x'] + it['w'] + 4) * SS, (RK.SWY + RK.SWH + 4) * SS), radius=7 * SS, fill=(10, 10, 12, 255), outline=(70, 72, 80, 255), width=SS)
     on = RK.ON
     ctext(d, (on['x'] + on['w'] / 2) * SS, (on['y'] - 20) * SS, 'ON / OFF', pfont(11 * SS), lab, 1.5 * SS)
@@ -548,7 +553,7 @@ def build(outdir):
     for key, txt in LABELS.items():
         for on in (False, True):
             save(stamped(txt, (300, 64), fs=44, spacing=8, on=on), outdir, f'{key}_{"on" if on else "off"}.png')
-    for key, txt, fs in (('top_chorus', 'CHORUS', 30), ('top_time', 'TIME', 40), ('top_space', 'SPACE', 40)):
+    for key, txt, fs in (('top_chorus', 'CHORUS', 30), ('top_time', 'TIME', 40), ('top_space', 'SPACE', 40), ('top_vibe', 'VIBE', 40)):
         for on in (False, True):
             save(stamped(txt, (200, 64), fs=fs, spacing=5, on=on), outdir, f'{key}_{"on" if on else "off"}.png')
     for on in (False, True):
@@ -568,7 +573,8 @@ def build(outdir):
         save(stamped('ON', (RK.ON['w'], RK.ON['h']), fs=22, spacing=3, on=on), outdir, f'rack_on_{"on" if on else "off"}.png')
     for key, txt, w, fs, sp in (('pre', 'PRE', 3, 14, 1), ('off', 'OFF', 3, 14, 1), ('post', 'POST', 3, 12, 1), ('gof', 'OFF', 3, 14, 1),
                                 ('glow', 'LOW', 3, 14, 1), ('ghigh', 'HIGH', 3, 12, 0), ('rnoct', 'NOCT', 3, 12, 0), ('rplate', 'PLATE', 3, 10, 0),
-                                ('rtera', 'TERA', 3, 12, 0), ('classic', 'CLASSIC', 2, 12, 0), ('lowb', 'BOOST', 2, 13, 0),
+                                ('rtera', 'TERA', 3, 12, 0), ('dhalo', 'HALO', 2, 14, 1), ('dcrystal', 'CRYSTAL', 2, 11, 0),
+                                ('ssh', 'SHORT', 3, 10, 0), ('smd', 'MED', 3, 12, 0), ('slg', 'LONG', 3, 12, 0), ('classic', 'CLASSIC', 2, 12, 0), ('lowb', 'BOOST', 2, 13, 0),
                                 ('v9', '9V', 2, 18, 2), ('v18', '18V', 2, 18, 2), ('poly', 'POLY', 2, 15, 1), ('orange', 'RAGE', 2, 15, 1)):
         for on in (False, True):
             mc = RK.MODE_RGB.get(key)

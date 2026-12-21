@@ -36,10 +36,12 @@ for tab in t['tabs']:
             if gn > 1 and not nm.startswith(('tone', 'foot', 'frame', 'pose')): sel = gid == (3 if nm.startswith('agg') else 1 if 'mode' in nm and 'space' in nm else 0)
             if nm.startswith('pose'): sel = False
             put(dd['onImage'] if sel else dd['offImage'])
-        elif ty in ('knobWithFocus', 'knobCompact', 'knobPedal', 'knobAmp', 'knobRack', 'knobRackS', 'knobHead'):
+        elif ty in ('knobWithFocus', 'knobCompact', 'knobPedal', 'knobAmp', 'knobRack', 'knobRackS', 'knobRackT', 'knobVibe', 'knobHead'):
             if ty == 'knobPedal': cx, cy, r, tx, ty_, vy = x + 55, y + 40, 36, x + 55, y + 84, 15
             elif ty == 'knobRackS': cx, cy, r, tx, ty_, vy = x + 35, y + 24, 21, x + 35, y + 52, 11
             elif ty == 'knobRack': cx, cy, r, tx, ty_, vy = x + 41, y + 24, 21, x + 41, y + 52, 12
+            elif ty == 'knobRackT': cx, cy, r, tx, ty_, vy = x + 33, y + 24, 21, x + 33, y + 52, 11
+            elif ty == 'knobVibe': cx, cy, r, tx, ty_, vy = x + 28, y + 26, 21, x + 98, y + 15, 20
             elif ty == 'knobHead': cx, cy, r, tx, ty_, vy = x + 56, y + 42, 34, x + 56, y + 104, 14
             elif ty == 'knobAmp': cx, cy, r, tx, ty_, vy = x + 42, y + 28, 24, x + 42, y + 68, 13
             else: cx, cy, r, tx, ty_, vy = x + 48, y + 54, 38, None, None, 0

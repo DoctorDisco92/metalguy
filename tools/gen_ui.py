@@ -130,6 +130,8 @@ def compact_def(defs):
     _knob_def(defs, 'knobPedal', PD.CELL_W, 112, '15 0 80 80', '0 84 110 26', 17.0)
     _knob_def(defs, 'knobRack', RK.CELL_W, 72, '17 0 48 48', '0 52 82 20', 14.0)
     _knob_def(defs, 'knobRackS', 70, 72, '11 0 48 48', '0 52 70 20', 13.0)
+    _knob_def(defs, 'knobRackT', 66, 72, '9 0 48 48', '0 52 66 20', 13.0)
+    _knob_def(defs, 'knobVibe', 140, 52, '4 2 48 48', '58 10 80 32', 22.0)
     _knob_def(defs, 'knobHead', HD.CELL_W, HD.CELL_H, '14 0 84 84', '22 104 68 22', 14.0)
     return defs
 
@@ -166,7 +168,7 @@ def rack_page():
         comps.append(image(f"unit {u['id']}", f"rack_{u['id']}.png", (u['x'], u['y'], RK.UW, RK.UH)))
         for it in u['items']:
             if it['kind'] == 'k':
-                comps.append(comp(f"{u['id']} {it['label'].lower()}", 'knobRack' if it['w'] == RK.CELL_W else 'knobRackS', {"version": 1, "handleName": "Data"},
+                comps.append(comp(f"{u['id']} {it['label'].lower()}", {RK.CELL_W: 'knobRack', 70: 'knobRackS', 66: 'knobRackT'}[it['w']], {"version": 1, "handleName": "Data"},
                                   (u['x'] + it['x'], u['y'] + RK.KNOB_Y, it['w'], 72), remap=P[it['key']], hw=True))
                 pos[it['key']] = (u['x'] + it['x'], u['y'], it['w'])
             elif it['kind'] == 't':
@@ -238,8 +240,9 @@ def build():
         amp.append(button(f"tone {n}", f"tone_{n}", (48, 22 + 78 * i, 300, 64), P['TONE'], i, 2))
     amp.append(button('cut', 'tog_cut', (88, 22 + 78 * 2, 220, 64), P['CUT']))
     amp.append(button('boost', 'tog_boost', (88, 22 + 78 * 3, 220, 64), P['BOOST']))
-    for i, (n, pa) in enumerate((('chorus', 'RAD'), ('time', 'DLY'), ('space', 'REV'))):
+    for i, (n, pa) in enumerate((('chorus', 'RAD'), ('time', 'DLY'), ('space', 'REV'), ('vibe', 'VIBE'))):
         amp.append(button(f"top {n}", f"top_{n}", (1042, 22 + 78 * i, 200, 64), P[pa]))
+    amp.append(comp('vibe mix', 'knobVibe', {"version": 1, "handleName": "Data"}, (1050, 328, 140, 52), remap=P['VMIX'], hw=True))
     amp.append(button('foot clean', 'foot_clean', (110, 412, 170, 170), P['TONE'], 1, 2))
     amp.append(button('foot dirty', 'foot_dirty', (1000, 412, 170, 170), P['TONE'], 0, 2))
     # The window in the middle: a bezel, then the static pose of the selected amp (follows the Tone parameter, which the player
@@ -258,7 +261,7 @@ def build():
 
     defs = compact_def(json.load(open(os.path.join(HERE, 'ui_defs.json'))))
     repl = []   # every read-out (note, cents, ...) is plain parameter text from the plugin
-    tabs = [tab('AMP', 0, amp), tab('AMP HEAD', 1, head, head_banks()), tab('FX RACK', 2, rack, rack_banks(rpos, RACK_BANKS))]
+    tabs = [tab('AMP', 0, amp, ['1046 324 148 60']), tab('AMP HEAD', 1, head, head_banks()), tab('FX RACK', 2, rack, rack_banks(rpos, RACK_BANKS))]
     return {"pageData": {"version": 1, "componentDefinitions": defs, "replacementStrings": repl,
                          "info": {"version": 1, "type": "CompleteDescription"}, "tabs": tabs}}
 
@@ -273,7 +276,7 @@ def qlinks():
         for b, names in enumerate(banks):
             for i, n in enumerate(names): r["Q-Links"][f"Q-Link {b * 4 + i + 1}"] = P[n]
         return r
-    screen = [row(1, []),
+    screen = [row(1, ['VMIX']),
               bank_row(2, HEAD_BANKS),
               bank_row(3, RACK_BANKS)]
     prog = ['DRIVE', 'BASS', 'TREB', 'VOL', 'RADMIX', 'RADRATE', 'DTIME', 'DMIX',
