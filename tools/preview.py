@@ -29,17 +29,18 @@ for tab in t['tabs']:
         if ty == 'Image': put(dd['image'])
         elif ty == 'Button':
             nm = cdta['name']; gid, gn = dd.get('buttonId', 1), dd.get('numButtonsInGroup', 1)
-            sel = (nm in ('mode poly', 'voice') or nm.startswith('top ') or nm.startswith('strip ') or nm.endswith(' on-off')
+            sel = (nm in ('mode poly', 'voice') or nm.startswith('top ') or nm.startswith('strip ') or (nm.startswith('switch ') and nm not in ('switch hiz', 'switch boost')) or nm.endswith(' on-off')
                    or nm in ('tone ' + AMP, 'foot ' + AMP, 'frame %s%d' % (AMP[0], FRAME))
                    or nm in ('amp', 'cab', 'hiz', 'gate', 'comp', 'oct', 'boost', 'rad', 'delay', 'reverb') or (nm == 'cut' and AMP == 'dirty'))
             if nm.endswith(' on-off') and nm.split()[0] in OFF_PEDALS: sel = False
             if gn > 1 and not nm.startswith(('tone', 'foot', 'frame', 'pose')): sel = gid == (3 if nm.startswith('agg') else 1 if 'mode' in nm and 'space' in nm else 0)
             if nm.startswith('pose'): sel = False
             put(dd['onImage'] if sel else dd['offImage'])
-        elif ty in ('knobWithFocus', 'knobCompact', 'knobPedal', 'knobAmp', 'knobRack', 'knobRackS'):
+        elif ty in ('knobWithFocus', 'knobCompact', 'knobPedal', 'knobAmp', 'knobRack', 'knobRackS', 'knobHead'):
             if ty == 'knobPedal': cx, cy, r, tx, ty_, vy = x + 55, y + 40, 36, x + 55, y + 84, 15
             elif ty == 'knobRackS': cx, cy, r, tx, ty_, vy = x + 35, y + 24, 21, x + 35, y + 52, 11
             elif ty == 'knobRack': cx, cy, r, tx, ty_, vy = x + 41, y + 24, 21, x + 41, y + 52, 12
+            elif ty == 'knobHead': cx, cy, r, tx, ty_, vy = x + 56, y + 42, 34, x + 56, y + 104, 14
             elif ty == 'knobAmp': cx, cy, r, tx, ty_, vy = x + 42, y + 28, 24, x + 42, y + 68, 13
             else: cx, cy, r, tx, ty_, vy = x + 48, y + 54, 38, None, None, 0
             d.ellipse((cx - r, cy - r, cx + r, cy + r), fill='#3a3733', outline='#c9c2b8', width=3)

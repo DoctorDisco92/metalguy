@@ -4,6 +4,7 @@ or copied: leather, diamond plate, stamped labels, logo and footswitches are
 all procedural).  Usage: gen_skin.py <output dir>"""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import math
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageChops
 from scipy import ndimage
@@ -81,7 +82,7 @@ def spaced_mask(text, fnt, spacing, size):
     return m, widths, total
 
 
-def stamped(text, size, fs=42, spacing=7, on=False, led=True, align='center', glow_rgb=(255, 30, 45)):
+def stamped(text, size, fs=42, spacing=7, on=False, led=True, align='center', glow_rgb=(255, 30, 45), tint=None):
     """Embossed vinyl-label lettering, like a Dymo strip on leather."""
     w, h = size
     fnt = font('label', fs)
@@ -105,7 +106,10 @@ def stamped(text, size, fs=42, spacing=7, on=False, led=True, align='center', gl
     o = Image.new('RGBA', (w, h), (6, 6, 8, 0)); o.putalpha(outline.point(lambda v: int(v * 0.97)))
     out = Image.alpha_composite(out, o)
     grad = np.linspace(255, 196, h)[:, None] * np.ones((1, w))
-    if on:
+    if tint:
+        k = (1.0 if on else 0.55) * grad[..., None] / 255.0
+        col = np.clip(np.array(tint, np.float32)[None, None, :] * k + (30 if on else 0), 0, 255)
+    elif on:
         col = np.stack([grad, grad * 0.93, grad * 0.9], -1)
     else:
         col = np.stack([grad * 0.80, grad * 0.80, grad * 0.82], -1)
@@ -254,8 +258,8 @@ def make_panel():
     seam = Image.new('RGBA', (W, 26), (0, 0, 0, 0)); seam.putalpha(to_img(sh, 'L'))
     img.paste(seam, (0, PLATE_Y), seam)
     img = img.convert('RGBA')
-    lg = logo(width=300)
-    img.alpha_composite(lg, ((W - lg.width) // 2, PLATE_Y - 62))
+    lg = logo(width=620)
+    img.alpha_composite(lg, ((W - lg.width) // 2, 470 - lg.height // 2))
     for txt, cx in (('CLEAN', 195), ('DIRTY', 1085)):
         lab = small_label(txt, fs=30)
         img.alpha_composite(lab, (cx - lab.width // 2, 360))
@@ -288,6 +292,7 @@ def make_screen():
 # --------------------------------------------------------------------------- pedal pages
 import pedals as PD
 import rack as RK
+import head as HD
 
 
 def pfont(size, serif=False):
@@ -387,30 +392,81 @@ def pedal_foot(on):
     return out
 
 
-def agg_plate():
-    a = PD.AGG; w, h = a['w'], a['h']; SS = 2
+def lamp_button(text, w, h, col, on, fs):
+    """A recessed black push button with a lamp on the left (lit in the given colour when on)."""
+    SS = 2
     img = Image.new('RGBA', (w * SS, h * SS), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
-    d.rounded_rectangle((0, 0, w * SS - 1, h * SS - 1), radius=14 * SS, fill=(14, 14, 17, 255), outline=(110, 112, 120, 255), width=3 * SS)
-    ctext(d, w * SS / 2, 5 * SS, 'AGGRESSION', pfont(13 * SS), (205, 210, 222), 2 * SS)
+    d.rounded_rectangle((0, 0, w * SS - 1, h * SS - 1), radius=8 * SS, fill=(16, 16, 18, 255), outline=(92, 94, 102, 255), width=2 * SS)
+    r = 7 if h < 50 else 10; cx, cy = (20 if h < 50 else 26), h / 2
+    if on:
+        gl = Image.new('RGBA', img.size, (0, 0, 0, 0)); ImageDraw.Draw(gl).ellipse(((cx - r * 2.2) * SS, (cy - r * 2.2) * SS, (cx + r * 2.2) * SS, (cy + r * 2.2) * SS), fill=tuple(col) + (150,))
+        img = Image.alpha_composite(img, gl.filter(ImageFilter.GaussianBlur(7 * SS)))
+        mk = Image.new('L', img.size, 0); ImageDraw.Draw(mk).rounded_rectangle((0, 0, w * SS - 1, h * SS - 1), radius=8 * SS, fill=255)
+        img.putalpha(ImageChops.multiply(img.getchannel('A'), mk))
+        d = ImageDraw.Draw(img); d.rounded_rectangle((0, 0, w * SS - 1, h * SS - 1), radius=8 * SS, outline=(92, 94, 102, 255), width=2 * SS)
+    lc = tuple(col) if on else tuple(int(v * 0.25) for v in col)
+    d.ellipse(((cx - r) * SS, (cy - r) * SS, (cx + r) * SS, (cy + r) * SS), fill=lc + (255,), outline=(30, 30, 30, 255), width=2 * SS)
+    if on: d.ellipse(((cx - r * .5) * SS, (cy - r * .6) * SS, (cx - r * .05) * SS, (cy - r * .15) * SS), fill=(255, 255, 255, 200))
+    d.text(((cx + r + 8 + (w - cx - r - 8) / 2) * SS, cy * SS), text, font=pfont(fs * SS), fill=(235, 235, 240, 255) if on else (150, 150, 158, 255), anchor='mm')
     return img.resize((w, h), Image.LANCZOS)
 
 
-def amp_strip():
-    st = PD.STRIP; w, h = st['w'], st['h']; SS = 2
-    img = Image.new('RGBA', (w * SS, h * SS), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
-    g = np.linspace(28, 10, h * SS)[:, None] * np.ones((1, w * SS))
-    bimg = to_img(np.stack([g, g, g * 1.05], -1)).convert('RGBA')
-    mk = Image.new('L', (w * SS, h * SS), 0); ImageDraw.Draw(mk).rounded_rectangle((0, 0, w * SS - 1, h * SS - 1), radius=22 * SS, fill=255)
-    img.paste(bimg, (0, 0), mk)
-    metal_edge(img, (0, 0, w * SS - 1, h * SS - 1), 22 * SS, 4 * SS)
-    d = ImageDraw.Draw(img)
-    x0 = (w - 8 * PD.SK_CELL) / 2
-    for i, (lab, _) in enumerate(PD.STRIP_KNOBS):
-        cx = (x0 + (i + .5) * PD.SK_CELL) * SS
-        ctext(d, cx, 54 * SS, lab, pfont(13 * SS), (205, 210, 222), 1 * SS)
-        d.ellipse((cx - 34 * SS, 76 * SS, cx + 34 * SS, 144 * SS), fill=(8, 8, 10, 255), outline=(88, 90, 98, 255), width=2 * SS)
-        d.rounded_rectangle((cx - 37 * SS, 150 * SS, cx + 37 * SS, 172 * SS), radius=7 * SS, fill=(12, 12, 15, 235), outline=(70, 72, 80, 255), width=SS)
-    return img.resize((w, h), Image.LANCZOS)
+def head_bg():
+    """The amp head: tolex, handle, brushed champagne-gold faceplate with screws, badge, knob scales and printed section titles.
+    The lamp buttons, knobs and value read-outs sit on top as MPC components."""
+    S = 2; W_, H_ = W * S, H * S
+    FB = FONTS['label']
+    F = lambda n: ImageFont.truetype(FB, int(n * S))
+    n = np.random.default_rng(1).normal(0, 9, (H_ // 2, W_ // 2)).astype(np.float32)
+    n = np.array(Image.fromarray(np.clip(n + 26, 0, 255).astype('uint8')).resize((W_, H_), Image.BICUBIC).filter(ImageFilter.GaussianBlur(1)))
+    img = Image.fromarray(np.stack([n, n, n], -1)).convert('RGBA'); d = ImageDraw.Draw(img)
+    def R(b, radius=0, **k): d.rounded_rectangle([v * S for v in b], radius=radius * S, **({**k, 'width': k['width'] * S} if 'width' in k else k))
+    def T(x, y, t, f, fill, sp=1.5):
+        fnt = F(f); ws = [d.textlength(c, font=fnt) for c in t]; tot = sum(ws) + sp * S * (len(t) - 1); xx = x * S - tot / 2
+        for c, w in zip(t, ws): d.text((xx, y * S), c, font=fnt, fill=fill); xx += w + sp * S
+    R((300, 14, 980, 70), radius=26, fill=(24, 24, 26, 255), outline=(120, 122, 130, 255), width=4)
+    R((318, 26, 962, 58), radius=14, fill=(8, 8, 9, 255))
+    x0, y0, x1, y1 = 40, 92, 1240, 544
+    g = np.tile(np.linspace(1.0, 0.82, (y1 - y0) * S)[:, None], (1, (x1 - x0) * S))
+    br = np.random.default_rng(2).normal(0, 4, ((y1 - y0) * S, 1)) * np.ones((1, (x1 - x0) * S))
+    pl = np.clip(g[..., None] * np.array([214, 186, 120], np.float32) + br[..., None], 0, 255).astype('uint8')
+    pm = Image.new('L', (pl.shape[1], pl.shape[0]), 0); ImageDraw.Draw(pm).rounded_rectangle((0, 0, pl.shape[1] - 1, pl.shape[0] - 1), radius=18 * S, fill=255)
+    img.paste(Image.fromarray(pl).convert('RGBA'), (x0 * S, y0 * S), pm)
+    R((x0, y0, x1, y1), radius=18, outline=(40, 34, 22, 255), width=4)
+    for dx in (22, x1 - x0 - 22):
+        for dy in (22, y1 - y0 - 22):
+            cx, cy = (x0 + dx) * S, (y0 + dy) * S
+            d.ellipse((cx - 7 * S, cy - 7 * S, cx + 7 * S, cy + 7 * S), fill=(150, 150, 156, 255), outline=(60, 60, 64, 255), width=2 * S)
+            d.line((cx - 5 * S, cy - 3 * S, cx + 5 * S, cy + 3 * S), fill=(50, 50, 54, 255), width=2 * S)
+    INK = (24, 18, 10, 255)
+    R((70, 112, 420, 190), radius=10, fill=(10, 10, 12, 255), outline=(70, 58, 34, 255), width=3)
+    T(245, 120, 'METALGUY', 44, (235, 235, 240, 255), 4)
+    d.line((90 * S, 181 * S, 400 * S, 181 * S), fill=(200, 30, 30, 255), width=3 * S)
+    T(760, 112, 'CHANNEL', 14, INK, 3)
+    T(1160, 112, 'POWER', 14, INK, 3)
+    cx, cy, r = 1160, 160, 13
+    gl = Image.new('RGBA', img.size, (0, 0, 0, 0)); ImageDraw.Draw(gl).ellipse(((cx - r * 2.2) * S, (cy - r * 2.2) * S, (cx + r * 2.2) * S, (cy + r * 2.2) * S), fill=(255, 60, 40, 150))
+    img.alpha_composite(gl.filter(ImageFilter.GaussianBlur(8 * S))); d = ImageDraw.Draw(img)
+    d.ellipse(((cx - r) * S, (cy - r) * S, (cx + r) * S, (cy + r) * S), fill=(255, 60, 40, 255), outline=(30, 30, 30, 255), width=2 * S)
+    d.ellipse(((cx - r * .5) * S, (cy - r * .6) * S, (cx - r * .05) * S, (cy - r * .15) * S), fill=(255, 255, 255, 200))
+    T(1160, 182, 'ON', 12, INK, 2)
+    for (lab, _), cx in zip(HD.KNOBS, HD.KNOB_CX):
+        ky = HD.KNOB_CY
+        T(cx, ky - 104, lab, 15, INK, 1.5)
+        for i in range(11):
+            a = math.radians(225 - i * 27); r0, r1 = 52, (60 if i % 5 == 0 else 57)
+            d.line(((cx + r0 * math.cos(a)) * S, (ky - r0 * math.sin(a)) * S, (cx + r1 * math.cos(a)) * S, (ky - r1 * math.sin(a)) * S), fill=INK, width=2 * S)
+            if i % 5 == 0: d.text(((cx + 70 * math.cos(a)) * S, (ky - 70 * math.sin(a)) * S), str(i), font=F(12), fill=INK, anchor='mm')
+        sh = Image.new('RGBA', img.size, (0, 0, 0, 0)); ImageDraw.Draw(sh).ellipse(((cx - 40) * S, (ky - 36) * S, (cx + 44) * S, (ky + 48) * S), fill=(0, 0, 0, 150))
+        img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(6 * S))); d = ImageDraw.Draw(img)
+        d.ellipse(((cx - 42) * S, (ky - 42) * S, (cx + 42) * S, (ky + 42) * S), fill=(18, 18, 20, 255), outline=(70, 70, 76, 255), width=3 * S)
+        d.rounded_rectangle(((cx - 34) * S, (ky + 62) * S, (cx + 34) * S, (ky + 84) * S), radius=6 * S, fill=(12, 12, 14, 235), outline=(70, 58, 34, 255), width=2 * S)
+    T(290, HD.SWITCH_Y - 26, 'SWITCHES', 14, INK, 3)
+    T(880, HD.AGG_Y - 34, 'AGGRESSION (DIRTY)', 14, INK, 3)
+    d.rectangle((0, 560 * S, W_, H_), fill=(14, 14, 15, 255))
+    T(640, 574, 'PAGE: AMP HEAD', 13, (120, 122, 130, 255), 3)
+    return img.resize((W, H), Image.LANCZOS).convert('RGB')
+
 
 
 def rack_unit_art(u):
@@ -440,12 +496,14 @@ def rack_unit_art(u):
             d.line((it['x'] * SS, 14 * SS, it['x'] * SS, (h - 14) * SS), fill=(110, 112, 120, 255), width=2 * SS)
         elif it['kind'] == 'k':
             cx = (it['x'] + it['w'] / 2) * SS
-            ctext(d, cx, 6 * SS, it['label'], sm, lab, 1 * SS)
+            kc = RK.KEY_RGB.get(it['key'])
+            ctext(d, cx, 6 * SS, it['label'], sm, kc or lab, 1 * SS)
             cy = (RK.KNOB_Y + RK.KNOB / 2) * SS
-            d.ellipse((cx - 29 * SS, cy - 29 * SS, cx + 29 * SS, cy + 29 * SS), fill=(10, 10, 12, 255), outline=(90, 92, 100, 255), width=2 * SS)
+            d.ellipse((cx - 29 * SS, cy - 29 * SS, cx + 29 * SS, cy + 29 * SS), fill=(10, 10, 12, 255), outline=(kc or (90, 92, 100)) + (255,), width=(3 if kc else 2) * SS)
             d.rounded_rectangle((cx - 34 * SS, 76 * SS, cx + 34 * SS, 93 * SS), radius=6 * SS, fill=(10, 10, 12, 235), outline=(70, 72, 80, 255), width=SS)
         elif it['kind'] == 't':
-            d.rounded_rectangle(((it['x'] - 4) * SS, (RK.SWY - 4) * SS, (it['x'] + it['w'] + 4) * SS, (RK.SWY + RK.SWH + 4) * SS), radius=7 * SS, fill=(10, 10, 12, 255), outline=(70, 72, 80, 255), width=SS)
+            tc = RK.KEY_RGB.get(it['key'])
+            d.rounded_rectangle(((it['x'] - 4) * SS, (RK.SWY - 4) * SS, (it['x'] + it['w'] + 4) * SS, (RK.SWY + RK.SWH + 4) * SS), radius=7 * SS, fill=(10, 10, 12, 255), outline=(tc or (70, 72, 80)) + (255,), width=(2 if tc else 1) * SS)
         else:
             if it['cap']: ctext(d, (it['x'] + it['w'] / 2) * SS, 6 * SS, it['label'], sm, lab, 1 * SS)
             d.rounded_rectangle(((it['x'] - 4) * SS, (RK.SWY - 4) * SS, (it['x'] + it['w'] + 4) * SS, (RK.SWY + RK.SWH + 4) * SS), radius=7 * SS, fill=(10, 10, 12, 255), outline=(70, 72, 80, 255), width=SS)
@@ -496,25 +554,25 @@ def build(outdir):
     for on in (False, True):
         save(stamped('CUT', (220, 64), fs=40, spacing=6, on=on), outdir, f'tog_cut_{"on" if on else "off"}.png')
         save(stamped('BOOST', (220, 64), fs=34, spacing=5, on=on), outdir, f'tog_boost_{"on" if on else "off"}.png')
-    for key, txt, _ in PD.STRIP_TOGGLES:
-        for on in (False, True):
-            save(stamped(txt, (150, 36), fs=20, spacing=3, on=on), outdir, f'pt_{key}_{"on" if on else "off"}.png')
-    for key, txt, gl in (('off', 'OFF', (255, 30, 45)), ('green', 'GREEN', (40, 255, 90)), ('blue', 'BLUE', (60, 120, 255)), ('red', 'RED', (255, 30, 45))):
-        for on in (False, True):
-            save(stamped(txt, (PD.AGG['bw'], PD.AGG['bh']), fs=17, spacing=2, on=on, led=False, glow_rgb=gl), outdir, f'pa_{key}_{"on" if on else "off"}.png')
-    save(agg_plate(), outdir, 'aggplate.png')
-    save(amp_strip(), outdir, 'ampstrip.png')
+    save(head_bg(), outdir, 'headbg.png')
+    for key, txt, _x, _y, w, h, col, fs in HD.CHANNEL:
+        for on in (False, True): save(lamp_button(txt, w, h, col, on, fs), outdir, f'hd_{key}_{"on" if on else "off"}.png')
+    for key, txt, _ in HD.SWITCHES:
+        for on in (False, True): save(lamp_button(txt, HD.SW_W, HD.SW_H, HD.RED, on, 17), outdir, f'hd_{key}_{"on" if on else "off"}.png')
+    for key, txt, _x, col in HD.AGG:
+        for on in (False, True): save(lamp_button(txt, HD.AGG_W, HD.AGG_H, col, on, 19), outdir, f'hd_ag{key}_{"on" if on else "off"}.png')
     for u in RK.layout(): save(rack_unit_art(u), outdir, f'rack_{u["id"]}.png')
     save(rack_bg(), outdir, 'rackbg.png')
     for on in (False, True):
-        save(stamped('FREEZE', (60, RK.SWH), fs=10, spacing=0, on=on, led=False), outdir, f'rs_frz_{"on" if on else "off"}.png')
+        save(stamped('FREEZE', (60, RK.SWH), fs=10, spacing=0, on=on, led=False, tint=RK.TERA_RGB, glow_rgb=RK.TERA_RGB), outdir, f'rs_frz_{"on" if on else "off"}.png')
         save(stamped('ON', (RK.ON['w'], RK.ON['h']), fs=22, spacing=3, on=on), outdir, f'rack_on_{"on" if on else "off"}.png')
     for key, txt, w, fs, sp in (('pre', 'PRE', 3, 14, 1), ('off', 'OFF', 3, 14, 1), ('post', 'POST', 3, 12, 1), ('gof', 'OFF', 3, 14, 1),
                                 ('glow', 'LOW', 3, 14, 1), ('ghigh', 'HIGH', 3, 12, 0), ('rnoct', 'NOCT', 3, 12, 0), ('rgated', 'GATED', 3, 10, 0),
-                                ('rsoft', 'SOFT', 3, 12, 0), ('rtera', 'TERA', 3, 12, 0), ('classic', 'CLASSIC', 2, 12, 0), ('lowb', 'BOOST', 2, 13, 0),
+                                ('rtera', 'TERA', 3, 12, 0), ('classic', 'CLASSIC', 2, 12, 0), ('lowb', 'BOOST', 2, 13, 0),
                                 ('v9', '9V', 2, 18, 2), ('v18', '18V', 2, 18, 2), ('poly', 'POLY', 2, 15, 1), ('orange', 'RAGE', 2, 15, 1)):
         for on in (False, True):
-            save(stamped(txt, (RK.SW3 if w == 3 else RK.SW2, RK.SWH), fs=fs, spacing=sp, on=on, led=False), outdir, f'rs_{key}_{"on" if on else "off"}.png')
+            mc = RK.MODE_RGB.get(key)
+            save(stamped(txt, (RK.SW3 if w == 3 else RK.SW2, RK.SWH), fs=fs, spacing=sp, on=on, led=False, tint=mc, glow_rgb=mc or (255, 30, 45)), outdir, f'rs_{key}_{"on" if on else "off"}.png')
     for key in ('clean', 'dirty'):
         for on in (False, True):
             save(footswitch(on), outdir, f'foot_{key}_{"on" if on else "off"}.png')
