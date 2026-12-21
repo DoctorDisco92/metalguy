@@ -732,66 +732,6 @@ template <int N> inline float apass(DL<N>& d, float x, float len, float g)
 }
 
 // ===========================================================================
-// Crystal delay - Strymon TimeLine "Ice" style (a model): a stereo delay whose
-// repeats are sliced and replayed at a chosen pitch interval (-12 .. +24
-// semitones). The slicer is a two-head crossfading granular pitch shifter in
-// the feedback path, so every repeat steps again by the interval.
-//   Interval  pitch of the slices      Slice   SHORT / MEDIUM / LONG, scales with the delay time
-//   Blend     dry echo <-> Ice echo    Smear   softens the attack of the repeats (allpass diffusion, full bandwidth)
-//   High Pass thins the wet after the delay (off .. 900 Hz)       Filter  darkens the repeats
-// ===========================================================================
-struct Crystal
-{
-    DL<65536> d[2]; DL<8192> sh[2]; DL<2048> a1[2], a2[2];
-    OP damp[2], hpl[2]; Smooth inG; float ph, tS, gS, cF, cH, aT, sr_;
-    void prepare(float sr)
-    {
-        for (int c = 0; c < 2; ++c) { d[c].clear(); sh[c].clear(); a1[c].clear(); a2[c].clear(); damp[c].y = hpl[c].y = 0.f; }
-        ph = 0.f; tS = -1.f; gS = 0.04f * sr; cF = -1.f; cH = -1.f; aT = opCoef(45.f, sr); sr_ = sr; inG.init(0.f, 25.f, sr);
-    }
-    inline void run(float& L, float& R, bool on, float timeMs, float fb, float blend, float semis, int slice, float smear,
-                    float hpHz, float filt, float mix)
-    {
-        const float sr = sr_;
-        inG.t = on ? 1.f : 0.f; const float ig = inG.tick();
-        float tT = timeMs * 0.001f * sr; if (tT > 65000.f) tT = 65000.f; if (tT < 64.f) tT = 64.f;
-        if (tS < 0.f) tS = tT; else tS += aT * (tT - tS);
-        static const float kSl[3] = { 0.10f, 0.22f, 0.45f };
-        float gT = tS * kSl[slice < 0 ? 0 : (slice > 2 ? 2 : slice)];
-        gT = clampf(gT, 0.020f * sr, 0.085f * sr);
-        gS += aT * (gT - gS);
-        if (filt != cF) { cF = filt; const float fc = 15000.f * exp2_(-filt * 4.4f); damp[0].set(fc < sr * 0.42f ? fc : sr * 0.42f, sr); damp[1] = damp[0]; }
-        if (hpHz != cH) { cH = hpHz; hpl[0].set(hpHz < 25.f ? 5.f : hpHz, sr); hpl[1] = hpl[0]; }
-        const bool hpOn = hpHz >= 25.f;
-        const float p = exp2_((float)(int)(semis + (semis < 0.f ? -0.5f : 0.5f)) * (1.f / 12.f));
-        ph += (1.f - p) / gS; ph -= (float)(int)ph; if (ph < 0.f) ph += 1.f;
-        float in[2] = { L, R }, wet[2];
-        for (int c = 0; c < 2; ++c)
-        {
-            const float t = tS * (c ? 1.011f : 1.f);
-            const float x = d[c].tap(t < 4.f ? 4.f : t);
-            // slicer: two crossfading read heads
-            sh[c].push(x);
-            float p1 = ph + (c ? 0.25f : 0.f); p1 -= (float)(int)p1;
-            float p2 = p1 + 0.5f; p2 -= (float)(int)p2;
-            const float w1 = 0.5f - 0.5f * cos2pi(p1), w2 = 0.5f - 0.5f * cos2pi(p2);
-            const float shifted = sh[c].tap(4.f + p1 * gS) * w1 + sh[c].tap(4.f + p2 * gS) * w2;
-            float sig = x + blend * (shifted - x);
-            if (smear > 0.001f)
-            {
-                const float q1 = apass(a1[c], sig, 0.0113f * sr, 0.55f);
-                const float q2 = apass(a2[c], q1, 0.0231f * sr, 0.55f);
-                sig += smear * (q2 - sig);
-            }
-            const float f = damp[c].run(sig);
-            d[c].push(in[c] * ig + ftanh(f * 1.1f) * 0.9f * fb);
-            wet[c] = hpOn ? f - hpl[c].run(f) : f;
-        }
-        L = in[0] + wet[0] * mix; R = in[1] + wet[1] * mix;
-    }
-};
-
-// ===========================================================================
 // Vibe - a radio (band-limited, slightly pinched and driven) with vinyl
 // surface noise: hiss, pops and crackle. No pitch wobble.
 // ===========================================================================
@@ -985,7 +925,6 @@ enum Param
     P_REV, P_RMODE, P_RMIX, P_RDECAY, P_RTONE, P_RMOD, P_RHPF, P_RPRE,
     P_AGG,                       // DIRTY only: Revv style AGGRESSION switch (OFF, GREEN, BLUE, RED)
     P_RTIME, P_RFRZ,            // Space: BLOOM Length and Low End
-    P_DMODE, P_CINT, P_CSLICE, P_CBLEND, P_CSMEAR,   // Time: HALO / CRYSTAL mode and the Crystal (Ice) controls (its high pass and filter are the Halo HPF and Tone)
     P_VIBE, P_VTONE,            // Vibe: radio + vinyl on the main page (always 100 % wet), and its Tone (how dark)
     P_HRATE, P_HHP, P_HSAT, P_HTONE, P_HRHY, P_DSYNC, P_DBPM,   // Time: Halo Rate, HPF, Saturate, Tone, Rhythm, tempo sync and manual BPM
     P_RBFB,                     // Space: BLOOM Feedback
@@ -999,8 +938,6 @@ struct ParamSpec { const char* name; const char* unit; int kind; float lo, hi, d
 
 const char* const kToneN[]  = { "DIRTY", "CLEAN" };
 const char* const kAggN[] = { "OFF", "GREEN", "BLUE", "RED" };
-const char* const kDModeN[] = { "HALO", "CRYSTAL" };
-const char* const kSliceN[] = { "SHORT", "MEDIUM", "LONG" };
 const char* const kRModeN[] = { "NOCTURNE", "PLATE", "BLOOM" };
 const char* const kRhyN[] = { "QUARTER", "DOT 8TH", "HALO", "BBD", "TAPE" };
 const char* const kSyncN[] = { "FREE", "HOST", "MANUAL" };
@@ -1081,11 +1018,6 @@ const ParamSpec kSpec[P_COUNT] = {
     { "Aggression", "", K_CHOICE, 0, 3, 0, 4, kAggN, 0 },
     { "Space Bloom Length", "%", K_FLOAT, 0, 100, 50, 0, 0, 0 },
     { "Space Low End", "%", K_FLOAT, 0, 100, 60, 0, 0, 0 },
-    { "Time Mode", "", K_CHOICE, 0, 1, 0, 2, kDModeN, 0 },
-    { "Crystal Interval", "st", K_FLOAT, -12, 24, 12, 0, 0, 0 },
-    { "Crystal Slice", "", K_CHOICE, 0, 2, 1, 3, kSliceN, 0 },
-    { "Crystal Blend", "%", K_FLOAT, 0, 100, 60, 0, 0, 0 },
-    { "Crystal Smear", "%", K_FLOAT, 0, 100, 35, 0, 0, 0 },
     { "Vibe", "", K_BOOL, 0, 1, 0, 0, 0, 0 },
     { "Vibe Tone", "%", K_FLOAT, 0, 100, 40, 0, 0, 0 },
     { "Time Rate", "Hz", K_LOG, 0.1f, 10, 1.2f, 0, 0, 0 },
@@ -1152,7 +1084,7 @@ struct Engine
     float sr; int monoMode;           // 0 sum, 1 left, 2 right
     int program; bool ready;
 
-    Gate gate; Comp comp; Octaver oct; Fluff fluff; Amp amp; Chorus chorus; Halo halo; Crystal crystal; Vibe vibe; Reverb rev;
+    Gate gate; Comp comp; Octaver oct; Fluff fluff; Amp amp; Chorus chorus; Halo halo; Vibe vibe; Reverb rev;
     Smooth level, radOn; BQ dcL, dcR;
     float cTone, cBass, cMid, cTreb, cHiz, animAcc; int animF;
     BQ hizPk, hizS1; Smooth inGain, hizGain;
@@ -1182,7 +1114,7 @@ struct Engine
     {
         sr = rate < 8000.f ? 44100.f : rate; monoMode = 0; hostBpm = 0.f;
         gate.prepare(sr); comp.prepare(sr); oct.prepare(sr); fluff.init(sr); amp.prepare(sr);
-        chorus.prepare(sr); halo.prepare(sr); crystal.prepare(sr); vibe.prepare(sr); rev.prepare(sr);
+        chorus.prepare(sr); halo.prepare(sr); vibe.prepare(sr); rev.prepare(sr);
         level.init(1.f, 15.f, sr); radOn.init(0.f, 15.f, sr);
         dcL.init(); dcR.init(); dcL.c = bqHP(18.f, 0.7f, sr); dcR.c = dcL.c;
         hizPk.init(); hizS1.init(); inGain.init(1.f, 15.f, sr); hizGain.init(1.f, 15.f, sr);
@@ -1238,9 +1170,7 @@ struct Engine
         const bool revOn = P(P_REV) > 0.5f; const int rMode = (int)P(P_RMODE);
         const float rMix = pv[P_RMIX], rDecay = pv[P_RDECAY], rTone = pv[P_RTONE], rMod = pv[P_RMOD], rHpf = P(P_RHPF), rPre = P(P_RPRE);
         const float bLen = pv[P_RTIME], bLow = pv[P_RFRZ], bFb = pv[P_RBFB];
-        const bool dlyOn = P(P_DLY) > 0.5f; const int dMode = (int)P(P_DMODE);
-        const float cInt = P(P_CINT), cBlend = pv[P_CBLEND], cSmear = pv[P_CSMEAR];
-        const int cSlice = (int)P(P_CSLICE); const bool vibeOn = P(P_VIBE) > 0.5f; 
+        const bool dlyOn = P(P_DLY) > 0.5f; const bool vibeOn = P(P_VIBE) > 0.5f; 
         const float dFb = P(P_DFB) * 0.01f, dDepth = pv[P_HALO], dMix = P(P_DMIX) * 0.01f;
         const int hRhy = (int)P(P_HRHY), dSync = (int)P(P_DSYNC);
         float dTime = P(P_DTIME);                                    // synced: the quarter note of the project tempo
@@ -1251,8 +1181,6 @@ struct Engine
             if (dTime > 1500.f) dTime = 1500.f;
         }
         const float hRate = P(P_HRATE), hHp = P(P_HHP), hSat = pv[P_HSAT], hTone = P(P_HTONE);
-        const float cHp = hHp < 20.f ? 0.f : hHp;                                         // Crystal shares HPF (off below 25 Hz) and Tone
-        const float cFilt = clampf(log2_(15000.f / hTone) * (1.f / 4.4f), 0.f, 1.f);
 
         // --- mono source selection -------------------------------------
         float eL = 0.f, eR = 0.f;
@@ -1274,8 +1202,7 @@ struct Engine
             float y = amp.run(x, dB2g(vo.outDb));
             float L, R;
             chorus.run(y, L, R, radRate, radDepth, sr, radMix);
-            halo.run(L, R, dlyOn && dMode == 0, dTime, hRhy, dFb, dMix, hRate, dDepth, hHp, hSat, hTone);
-            crystal.run(L, R, dlyOn && dMode == 1, dTime, dFb, cBlend, cInt, cSlice, cSmear, cHp, cFilt, dMix);
+            halo.run(L, R, dlyOn, dTime, hRhy, dFb, dMix, hRate, dDepth, hHp, hSat, hTone);
             rev.run(L, R, revOn, rMode, rMix, rDecay, rTone, rMod, rHpf, rPre, bLen, bLow, bFb);
             const float g = level.tick();
             L = dcL.run(L) * g; R = dcR.run(R) * g;

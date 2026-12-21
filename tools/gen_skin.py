@@ -573,8 +573,8 @@ def build(outdir):
     for key, txt, w, fs, sp in (('pre', 'PRE', 3, 14, 1), ('off', 'OFF', 3, 14, 1), ('post', 'POST', 3, 12, 1), ('gof', 'OFF', 3, 14, 1),
                                 ('glow', 'LOW', 3, 14, 1), ('ghigh', 'HIGH', 3, 12, 0), ('rnoct', 'NOCT', 3, 12, 0), ('rplate', 'PLATE', 3, 10, 0),
                                 ('rbloom', 'BLOOM', 3, 10, 0), ('hq', 'QTR', 3, 12, 0), ('hd', 'DOT 8', 3, 11, 0), ('hh', 'HALO', 3, 12, 0), ('hb', 'BBD', 3, 12, 0), ('ht', 'TAPE', 3, 12, 0),
-                                ('yfree', 'FREE', 3, 11, 0), ('yhost', 'HOST', 3, 11, 0), ('yman', 'MAN', 3, 12, 0), ('dhalo', 'HALO', 2, 14, 1), ('dcrystal', 'CRYSTAL', 2, 11, 0),
-                                ('ssh', 'SHORT', 3, 10, 0), ('smd', 'MED', 3, 12, 0), ('slg', 'LONG', 3, 12, 0), ('classic', 'CLASSIC', 2, 12, 0), ('lowb', 'BOOST', 2, 13, 0),
+                                ('yfree', 'FREE', 3, 11, 0), ('yhost', 'HOST', 3, 11, 0), ('yman', 'MAN', 3, 12, 0),
+                                ('classic', 'CLASSIC', 2, 12, 0), ('lowb', 'BOOST', 2, 13, 0),
                                 ('v9', '9V', 2, 18, 2), ('v18', '18V', 2, 18, 2), ('poly', 'POLY', 2, 15, 1), ('orange', 'RAGE', 2, 15, 1)):
         for on in (False, True):
             mc = RK.MODE_RGB.get(key)
