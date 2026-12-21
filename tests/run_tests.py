@@ -199,15 +199,58 @@ sw_l, _ = run(pluck(220, 3.0, seed=5) * 0.3, dict(TONE=1.0, GATE=0, AMP=0.0, CAB
 
 # ---------------------------------------------------------------- Halo delay
 click = np.zeros(SR * 3, np.float32); click[1000:1000 + 300] = (np.hanning(300) * 0.3).astype(np.float32)
-dl, dr = run(click, dict(TONE=1.0, GATE=0, HIZ=0, DRIVE=0.1, DLY=1.0, DTIME=0.5, DFB=0.5, HALO=0.0, DMIX=1.0))
-tms = 40 * (900 / 40) ** 0.5                                    # normalised 0.5 on the log scale
+dl, dr = run(click, dict(TONE=1.0, GATE=0, HIZ=0, DRIVE=0.1, DLY=1.0, DTIME=0.5, DFB=0.5, HALO=0.0, DMIX=1.0, HRHY=0.0, HSAT=0.0, HTONE=1.0))
+tms = 5 * (1500 / 5) ** 0.5                                    # normalised 0.5 on the log scale
 env = np.abs(dl); lag = SR * tms / 1000
 pk0 = np.argmax(env[:int(lag * 0.5)]); w1 = env[int(pk0 + lag - 600):int(pk0 + lag + 900)]; w2 = env[int(pk0 + 2 * lag - 600):int(pk0 + 2 * lag + 900)]
 check('delay: first repeat at set time', abs((np.argmax(w1) - 600) / SR * 1000) < 6 and w1.max() > 0.01, f'{tms:.0f} ms, off by {(np.argmax(w1)-600)/SR*1000:+.1f} ms')
 check('delay: feedback produces decaying 2nd repeat', 0.15 < w2.max() / w1.max() < 0.95, f'ratio {w2.max()/w1.max():.2f}')
-dh, _ = run(click, dict(TONE=1.0, GATE=0, HIZ=0, DRIVE=0.1, DLY=1.0, DTIME=0.5, DFB=0.0, HALO=1.0, DMIX=1.0))
-w = np.abs(dh[int(1000 + lag * 0.9):int(1000 + lag * 1.4)]); pks = signal.find_peaks(w, height=w.max() * 0.15, distance=300)[0]
-check('Halo: second voice present after first', len(pks) >= 2, f'{len(pks)} peaks')
+hb = dict(TONE=1.0, GATE=0, HIZ=0, DRIVE=0.1, DLY=1.0, DTIME=0.5, DFB=0.0, HALO=0.0, DMIX=1.0, HSAT=0.0, HTONE=1.0)
+def tap_times(rh, **kw):
+    y, _ = run(click, dict(hb, HRHY=rh / 4.0, **kw)); e = np.abs(y); e[:1000 + 1500] = 0
+    pk = signal.find_peaks(e[:int(1000 + 1.3 * lag)], height=e.max() * 0.15, distance=400)[0]; return [(q - 1000) / lag for q in pk]
+tq = tap_times(0); off_h = tq[0] - 1 if tq else 0.0     # the input fades in, so every peak sits a little late: compare against QUARTER
+td = [v - off_h for v in tap_times(1)]; th = [v - off_h for v in tap_times(2)]; tt = [v - off_h for v in tap_times(4)]
+check('Halo rhythm QUARTER: one echo at the set time', len(tq) == 1 and abs(tq[0] - 1) < 0.12, str([round(v, 2) for v in tq]))
+check('Halo rhythm DOT 8TH: one echo at 3/4 of the time', len(td) == 1 and abs(td[0] - 0.75) < 0.03, str([round(v, 2) for v in td]))
+check('Halo rhythm HALO: quarter and dotted eighth together', len(th) == 2 and abs(th[0] - 0.75) < 0.03 and abs(th[1] - 1) < 0.03, str([round(v, 2) for v in th]))
+check('Halo rhythm TAPE: three heads at 1/3, 2/3 and 1', len(tt) == 3 and abs(tt[0] - 0.333) < 0.03 and abs(tt[2] - 1) < 0.03, str([round(v, 2) for v in tt]))
+bb_ = run(click, dict(hb, HRHY=0.75))[0]; ql_ = run(click, dict(hb, HRHY=0.0))[0]
+hfx = lambda y: (lambda f, s_: np.sum(s_[f > 3500] ** 2) / np.sum(s_ ** 2))(*spec(y[1000:1000 + 16384], n=16384))
+check('Halo rhythm BBD: darker than the clean echo', hfx(bb_) < hfx(ql_) / 2 or hfx(bb_) < 0.02, f'{hfx(ql_):.3f} -> {hfx(bb_):.3f} of the energy above 3.5 kHz')
+check('Halo: five rhythms all differ', all(not np.allclose(run(click, dict(hb, HRHY=i / 4.0))[0], run(click, dict(hb, HRHY=j / 4.0))[0], atol=1e-4) for i in range(5) for j in range(i + 1, 5)))
+# Tone, HPF, Saturate, Rate/Depth
+nzh = (np.random.default_rng(8).standard_normal(SR * 2) * 0.2).astype(np.float32); hd, _ = run(nzh, dict(hb, DLY=0.0))
+w0, _ = run(nzh, dict(hb, HRHY=0.0)); w0 = w0 - hd
+wt, _ = run(nzh, dict(hb, HRHY=0.0, HTONE=0.0)); wt = wt - hd
+wh, _ = run(nzh, dict(hb, HRHY=0.0, HHP=1.0)); wh = wh - hd
+hif = lambda y: (lambda f, s_: np.sum(s_[f > 3000] ** 2) / np.sum(s_ ** 2))(*spec(y[SR // 2:SR // 2 + 32768], n=32768))
+lof = lambda y: (lambda f, s_: np.sum(s_[f < 300] ** 2) / np.sum(s_ ** 2))(*spec(y[SR // 2:SR // 2 + 32768], n=32768))
+check('Halo: Tone darkens the repeats', hif(wt) < hif(w0) / 2, f'{hif(w0):.3f} -> {hif(wt):.3f}')
+dfb = dict(hb, DFB=0.6, HRHY=0.0, DTIME=0.2); f0 = run(nzh, dfb)[0] - hd; f1 = run(nzh, dict(dfb, HHP=1.0))[0] - hd
+check('Halo: HPF thins the lows in the feedback loop', lof(f1) < lof(f0) * 0.6, f'{lof(f0):.3f} -> {lof(f1):.3f}')
+sa0, _ = run(click, dict(hb, HRHY=0.0, HSAT=0.0)); sa1, _ = run(click, dict(hb, HRHY=0.0, HSAT=1.0))
+check('Halo: Saturate changes and darkens the repeats', not np.allclose(sa0, sa1, atol=1e-4) and hfx(sa1) < hfx(sa0), f'{hfx(sa0):.3f} -> {hfx(sa1):.3f}')
+md0, _ = run(sine_h := (0.3 * np.sin(2 * np.pi * 440 * np.arange(SR * 2) / SR)).astype(np.float32), dict(hb, HRHY=0.0, HALO=0.0))
+md1, _ = run(sine_h, dict(hb, HRHY=0.0, HALO=1.0, HRATE=0.5))
+check('Halo: Depth and Rate modulate the repeats', not np.allclose(md0, md1, atol=1e-3))
+fbm, _ = run(nzh, dict(hb, DFB=1.0, HRHY=2 / 4.0, HSAT=1.0)); check('Halo: full feedback stays bounded in every rhythm', all(np.isfinite(run(nzh, dict(hb, DFB=1.0, HRHY=i / 4.0))[0]).all() and np.abs(run(nzh, dict(hb, DFB=1.0, HRHY=i / 4.0))[0]).max() < 4.0 for i in range(5)))
+# tempo sync: HOST takes the project tempo (HOST_BPM env in the test host), MANUAL uses the BPM knob; quarter = 60/BPM
+def first_echo(par, env=None, rh=0.0):
+    y, _ = run(click, dict(hb, HRHY=rh, **par), env=env); e = np.abs(y); e[:1000 + 1500] = 0
+    return (np.argmax(e[:SR * 3]) - 1000) / SR * 1000
+t_h = first_echo(dict(DSYNC=0.5), env={'HOST_BPM': '100'})
+check('Halo sync HOST: quarter note of the host tempo (100 bpm = 600 ms)', abs(t_h - 600) < 8, f'{t_h:.0f} ms')
+t_h2 = first_echo(dict(DSYNC=0.5), env={'HOST_BPM': '150'})
+check('Halo sync HOST: follows a tempo change (150 bpm = 400 ms)', abs(t_h2 - 400) < 8, f'{t_h2:.0f} ms')
+t_n = first_echo(dict(DSYNC=0.5, DBPM=(90 - 40) / 200.0))
+check('Halo sync HOST without a host tempo falls back to the BPM knob (90 bpm = 667 ms)', abs(t_n - 667) < 8, f'{t_n:.0f} ms')
+t_m = first_echo(dict(DSYNC=1.0, DBPM=(120 - 40) / 200.0), env={'HOST_BPM': '60'})
+check('Halo sync MANUAL: BPM knob, host ignored (120 bpm = 500 ms)', abs(t_m - 500) < 8, f'{t_m:.0f} ms')
+t_f = first_echo(dict(DSYNC=0.0), env={'HOST_BPM': '60'})
+check('Halo sync FREE: Time knob, host ignored', abs(t_f - tms) < 8, f'{t_f:.0f} ms vs {tms:.0f}')
+t_d = first_echo(dict(DSYNC=1.0, DBPM=(120 - 40) / 200.0), rh=0.25)
+check('Halo sync + DOT 8TH: dotted eighth of the tempo (120 bpm = 375 ms)', abs(t_d - 375) < 8, f'{t_d:.0f} ms')
 off_, _ = run(click, dict(TONE=1.0, GATE=0, HIZ=0, DRIVE=0.1, DLY=0.0, DMIX=1.0))
 check('delay off: no repeats', np.max(np.abs(off_[int(1000 + lag - 600):int(1000 + lag + 900)])) < 1e-3)
 
@@ -310,21 +353,23 @@ rb = dict(TONE=1.0, GATE=0, HIZ=0, AMP=0, REV=1.0, RMIX=1.0, DRIVE=0.1)
 def rt60(l):
     e = np.cumsum((l.astype(np.float64) ** 2)[::-1])[::-1]; db = 10 * np.log10(e / e[0] + 1e-30)
     a, b = np.argmax(db < -5), np.argmax(db < -35); return (b - a) / SR * 2 if b > 0 else float('inf')
-MODES = (('NOCTURNE', 0.0), ('PLATE', 0.5), ('TERA', 1.0))
+lvb = np.zeros(SR * 4, np.float32); lvb[1000:1000 + SR // 2] = (np.random.default_rng(5).standard_normal(SR // 2) * 0.1).astype(np.float32)   # level matching on a played burst
+MODES = (('NOCTURNE', 0.0), ('PLATE', 0.5), ('BLOOM', 1.0))
 lv_m = []
 for nm, mv in MODES:
     rts = []
     for dep in (0.1, 0.5, 0.9):
         l, r = run(clk, dict(rb, RMODE=mv, RDECAY=dep)); rts.append(rt60(l))
     check(f'reverb {nm}: Decay lengthens the tail monotonically', rts[0] < rts[1] < rts[2], ' / '.join('%.2f s' % v for v in rts))
-    l, r = run(clk, dict(rb, RMODE=mv, RDECAY=0.6)); lv_m.append(rms_db(l[1300:1300 + SR]))
+    l, r = run(clk, dict(rb, RMODE=mv, RDECAY=0.6))
+    lb_, _ = run(lvb, dict(rb, RMODE=mv, RDECAY=0.6)); lv_m.append(rms_db(lb_[SR // 2:SR * 2]))
     check(f'reverb {nm}: decorrelated stereo tail', abs(np.corrcoef(l[SR:], r[SR:])[0, 1]) < (0.3 if mv == 0 else 0.97), f'{np.corrcoef(l[SR:], r[SR:])[0, 1]:+.2f}')
     wl, _ = run(clk, dict(rb, RMODE=mv, RDECAY=0.6, RMIX=0.0))
     dk, _ = run(clk, dict(rb, RMODE=mv, RDECAY=0.6, RTONE=0.0)); br, _ = run(clk, dict(rb, RMODE=mv, RDECAY=0.6, RTONE=1.0))
     hf = lambda y: (lambda f, s_: np.sum(s_[f > 4000] ** 2) / np.sum(s_ ** 2))(*spec(y[1300:1300 + 65536], n=65536))
     check(f'reverb {nm}: Tone darkens/brightens the tail', hf(br) > 2 * hf(dk), f'{10*np.log10(hf(br)/hf(dk)):.1f} dB more HF')
     mx_l, _ = run(clk, dict(rb, RMODE=mv, RDECAY=1.0, RMOD=1.0, RPRE=1.0, RHPF=1.0, RTONE=1.0))
-    check(f'reverb {nm}: extreme settings stay finite and decay', np.isfinite(mx_l).all() and (nm == 'TERA' or rms_db(mx_l[-SR:]) < rms_db(mx_l[SR:2 * SR]) - 3) and np.abs(mx_l).max() < 4.0)
+    check(f'reverb {nm}: extreme settings stay finite and decay', np.isfinite(mx_l).all() and (rms_db(mx_l[-SR:]) < rms_db(mx_l[SR:2 * SR]) - 3) and np.abs(mx_l).max() < 4.0)
 check('reverb: the three modes are level matched within 5 dB', max(lv_m) - min(lv_m) < 5, ' / '.join('%.1f' % v for v in lv_m))
 rr_ = [run(clk, dict(rb, RMODE=m_))[0] for m_ in (0.0, 0.5, 1.0)]
 check('reverb: modes sound different', all(not np.allclose(rr_[i], rr_[j], atol=1e-3) for i in range(3) for j in range(i + 1, 3)))
@@ -346,31 +391,32 @@ tail = lambda y: rms_db(y[1000 + 9600 + int(0.30 * SR):1000 + 9600 + int(0.8 * S
 check('PLATE: no gate, the tail rings on after the input stops', tail(pl_) > -50, f'{tail(pl_):.0f} dB 0.3 to 0.8 s after the burst')
 lowfrac = lambda y: (lambda f, s_: np.sum(s_[f < 350] ** 2) / np.sum(s_ ** 2))(*spec(y[1300:1300 + 65536], n=65536))
 check('PLATE: fat, more low end in the tail than the Nocturne', lowfrac(pl_) > 1.5 * lowfrac(nc_), f'{lowfrac(pl_):.2f} vs {lowfrac(nc_):.2f} of the energy below 350 Hz')
-# TERA (Echoz engine): Time is S-TIME, Mod the pitch drift
-tc = np.zeros(SR * 4, np.float32); tc[1000:1200] = (np.hanning(200) * 0.4).astype(np.float32)
-tdry, _ = run(tc, dict(rb, RMODE=1.0, RMIX=0.0))
-def tera_wet(tm, dec=0.5):
-    y, _ = run(tc, dict(rb, RMODE=1.0, RTIME=tm, RDECAY=dec, RTONE=1.0, RPRE=0.0, RMOD=0.0)); return y - 0.4 * tdry
-cent = lambda y, a0, a1: (lambda f, s_: np.sum(f * s_) / (np.sum(s_) + 1e-12))(*spec(y[a0:a1], n=a1 - a0))
-def span90(y):
-    c = np.cumsum(y[1000:] ** 2); return np.argmax(c > 0.9 * c[-1])
-o0, o1 = span90(tera_wet(0.05, 0.3)), span90(tera_wet(0.95, 0.3))
-check('TERA: Time (S-TIME) spreads the effect over a longer span', o1 > o0 + 0.2 * SR, f'90 % of the energy within {o0/SR*1000:.0f} ms -> {o1/SR*1000:.0f} ms')
-check('TERA: Time spreads the repeats over a long span', len(np.where(np.abs(tera_wet(0.95, 0.7)) > 0.02 * np.abs(tera_wet(0.95, 0.7)).max())[0]) > 0.5 * SR)
-m0t, _ = run(nz, dict(rb, RMODE=1.0, RMOD=0.0, RMIX=1.0)); m1t, _ = run(nz, dict(rb, RMODE=1.0, RMOD=1.0, RMIX=1.0))
-check('TERA: Mod changes the sound', not np.allclose(m0t, m1t, atol=1e-4))
-d0t, _ = run(nz, dict(rb, RMODE=1.0, RDECAY=0.1, RMIX=1.0)); d1t, _ = run(nz, dict(rb, RMODE=1.0, RDECAY=0.9, RMIX=1.0))
-check('TERA: Decay (FEEDBACK) changes the sound', not np.allclose(d0t, d1t, atol=1e-4))
-soft_p = (0.004 * np.random.default_rng(11).standard_normal(SR * 3)).astype(np.float32); hard_p = soft_p * 7.5
-ws_, _ = run(soft_p, dict(rb, RMODE=1.0, RMIX=1.0)); wh_, _ = run(hard_p, dict(rb, RMODE=1.0, RMIX=1.0))
-ds_, _ = run(soft_p, dict(rb, RMODE=1.0, RMIX=0.0)); dh_, _ = run(hard_p, dict(rb, RMODE=1.0, RMIX=0.0))
-ws_, wh_ = ws_ - 0.4 * ds_, wh_ - 0.4 * dh_
-cen = lambda y: (lambda f, s_: np.sum(f * s_) / (np.sum(s_) + 1e-12))(*spec(y[SR:], n=len(y[SR:])))
-check('TERA: playing harder opens the filtering (brighter effect)', cen(wh_) > 1.05 * cen(ws_), f'{cen(ws_):.0f} Hz soft -> {cen(wh_):.0f} Hz hard')
-fzz = np.zeros(SR * 8, np.float32); fzz[1000:1000 + 9600] = (np.random.default_rng(3).standard_normal(9600) * 0.3).astype(np.float32)
-a_, _ = run(fzz, dict(rb, RMODE=1.0, RDECAY=0.5, RTONE=0.6))
-b_, _ = run(fzz, dict(rb, RMODE=1.0, RDECAY=0.5, RTONE=0.6), auto=[('RFRZ', 1.0, 1000 + 9600 + int(0.3 * SR))])
-check('TERA: Freeze (pressed after the playing) keeps the tail going', rms_db(b_[int(6.5 * SR):int(7.5 * SR)]) > rms_db(a_[int(6.5 * SR):int(7.5 * SR)]) + 10 and rms_db(b_[int(6.5 * SR):int(7.5 * SR)]) > -50, f'{rms_db(b_[int(6.5*SR):int(7.5*SR)]):.0f} dB vs {rms_db(a_[int(6.5*SR):int(7.5*SR)]):.0f} dB')
+# BLOOM (BigSky Bloom style): the swell, Length, Feedback, Low End
+bc = np.zeros(SR * 6, np.float32); bc[1000:1000 + 4000] = (0.3 * np.sin(2 * np.pi * 330 * np.arange(4000) / SR) * np.hanning(4000)).astype(np.float32)
+bdry, _ = run(bc, dict(rb, RMODE=1.0, RMIX=0.0))
+def bloom_wet(**kw):
+    y, _ = run(bc, dict(rb, RMODE=1.0, RDECAY=0.5, RPRE=0.0, **kw)); return y - (1 - 0.6) * bdry
+def env_ms(y, win=0.05):
+    n = int(win * SR); return np.sqrt(np.convolve(y ** 2, np.ones(n) / n, 'same'))
+bw_ = bloom_wet(RTIME=0.5, RFRZ=0.6, RBFB=0.55); be_ = env_ms(bw_); pk_t = np.argmax(be_[1000:]) / SR
+pl_w, _ = run(bc, dict(rb, RMODE=0.5, RDECAY=0.5, RPRE=0.0)); pe_ = env_ms(pl_w - 0.4 * bdry); pp_t = np.argmax(pe_[1000:]) / SR
+check('BLOOM: the sound swells in, peaking much later than the plate', pk_t > pp_t + 0.25, f'peak at {pk_t*1000:.0f} ms vs plate {pp_t*1000:.0f} ms')
+check('BLOOM: starts soft, the first 30 ms are far below the peak', be_[1000 + int(0.03 * SR)] < 0.25 * be_.max(), f'{20*np.log10(be_[1000+int(0.03*SR)]/be_.max()+1e-9):.0f} dB')
+def centroid_t(y):
+    e = env_ms(y)[1000:] ** 2; return np.sum(np.arange(len(e)) * e) / np.sum(e) / SR
+t0_ = centroid_t(bloom_wet(RTIME=0.0, RBFB=0.3)); t1_ = centroid_t(bloom_wet(RTIME=1.0, RBFB=0.3))
+check('BLOOM: Length makes the bloom longer', t1_ > t0_ + 0.1, f'energy centre {t0_*1000:.0f} ms -> {t1_*1000:.0f} ms')
+f0_, _ = run(bc, dict(rb, RMODE=1.0, RBFB=0.0, RTIME=0.5, RDECAY=0.3)); f1_, _ = run(bc, dict(rb, RMODE=1.0, RBFB=1.0, RTIME=0.5, RDECAY=0.3))
+check('BLOOM: Feedback extends the reverb', rms_db(f1_[SR * 3:SR * 4]) > rms_db(f0_[SR * 3:SR * 4]) + 3, f'{rms_db(f0_[SR*3:SR*4]):.0f} -> {rms_db(f1_[SR*3:SR*4]):.0f} dB at 3 s')
+l0_ = bloom_wet(RFRZ=0.0); l1_ = bloom_wet(RFRZ=1.0)
+lowb = lambda y: (lambda f, s_: np.sum(s_[f < 250] ** 2) / np.sum(s_ ** 2))(*spec(y[SR:SR + 65536], n=65536))
+nzb = (np.random.default_rng(6).standard_normal(SR * 4) * 0.15).astype(np.float32); nz0, _ = run(nzb, dict(rb, RMODE=1.0, RFRZ=0.0, RMIX=1.0)); nz1, _ = run(nzb, dict(rb, RMODE=1.0, RFRZ=1.0, RMIX=1.0))
+check('BLOOM: Low End adds weight to the lows', lowb(nz1) > 1.5 * lowb(nz0), f'{lowb(nz0):.3f} -> {lowb(nz1):.3f}')
+tn0, _ = run(nzb, dict(rb, RMODE=1.0, RTONE=0.0, RMIX=1.0)); tn1, _ = run(nzb, dict(rb, RMODE=1.0, RTONE=1.0, RMIX=1.0))
+hib = lambda y: (lambda f, s_: np.sum(s_[f > 3000] ** 2) / np.sum(s_ ** 2))(*spec(y[SR:SR + 65536], n=65536))
+check('BLOOM: Tone opens up the top', hib(tn1) > 3 * hib(tn0), f'{hib(tn0):.4f} -> {hib(tn1):.4f}')
+m0t, _ = run(nzb, dict(rb, RMODE=1.0, RMOD=0.0, RMIX=1.0)); m1t, _ = run(nzb, dict(rb, RMODE=1.0, RMOD=1.0, RMIX=1.0))
+check('BLOOM: Mod changes the sound', not np.allclose(m0t, m1t, atol=1e-4))
 off, _ = run(clk, dict(rb, REV=0.0)); check('reverb off: no tail', rms_db(off[SR * 2:]) < -100)
 
 # ---------------------------------------------------------------- tones differ & are level matched
@@ -380,49 +426,27 @@ for i in range(2):
     l, _ = run(chord, dict(TONE=float(i), GATE=0, BOOST=0, DRIVE=0.5)); lv.append(rms_db(l[8000:100000]))
 check('both amps level matched within 1.5 dB', max(lv) - min(lv) < 1.5, ' / '.join(f'{v:.1f}' for v in lv))
 
-# ---------------------------------------------------------------- Crystal (Ice style delay) and Vibe
-cb = dict(TONE=1.0, GATE=0, HIZ=0, AMP=0.0, CAB=0.0, DRIVE=0.1, DLY=1.0, DMODE=1.0, DTIME=0.5, DFB=0.0, DMIX=1.0, CBLEND=1.0, CSMEAR=0.0, CFILT=0.0, CHP=0.0)
-sine = np.zeros(SR * 2, np.float32); sine[2000:2000 + int(0.12 * SR)] = (0.3 * np.sin(2 * np.pi * 440 * np.arange(int(0.12 * SR)) / SR)).astype(np.float32)
-t_ms = 40 * (900 / 40) ** 0.5
-def echo_pitch(st):
-    y, _ = run(sine, dict(cb, CINT=(st + 12) / 36.0)); a0 = 2000 + int((t_ms / 1000 + 0.045) * SR)
-    f, sp = spec(y[a0:a0 + 8192], n=8192); return f[np.argmax(sp)]
-for st, hz in ((0, 440), (12, 880), (24, 1760), (-12, 220), (7, 659)):
-    pk = echo_pitch(st)
-    check(f'CRYSTAL: Interval {st:+d} st plays the echo at {hz} Hz', abs(pk - hz) < 0.06 * hz, f'{pk:.0f} Hz')
-y_b0, _ = run(sine, dict(cb, CINT=1.0, CBLEND=0.0)); a0 = 2000 + int((t_ms / 1000 + 0.045) * SR)
-f_, sp_ = spec(y_b0[a0:a0 + 8192], n=8192)
-check('CRYSTAL: Blend at 0 keeps the echo unshifted', abs(f_[np.argmax(sp_)] - 440) < 30, f'{f_[np.argmax(sp_)]:.0f} Hz')
-sl = [run(sine, dict(cb, CSLICE=v))[0] for v in (0.0, 0.5, 1.0)]
-check('CRYSTAL: Slice size changes the sound', not np.allclose(sl[0], sl[1], atol=1e-4) and not np.allclose(sl[1], sl[2], atol=1e-4))
-ck = np.zeros(SR * 2, np.float32); ck[3000:3100] = 0.4
-sm0, _ = run(ck, dict(cb, CINT=(0 + 12) / 36.0, CSMEAR=0.0)); sm1, _ = run(ck, dict(cb, CINT=(0 + 12) / 36.0, CSMEAR=1.0))
-pkw = lambda y: np.abs(y[3000 + int(t_ms / 1000 * SR) - 400:3000 + int(t_ms / 1000 * SR) + 3000]).max()
-check('CRYSTAL: Smear softens the attack of the repeats', pkw(sm1) < 0.7 * pkw(sm0), f'peak {pkw(sm0):.2f} -> {pkw(sm1):.2f}')
-nzc = (np.random.default_rng(2).standard_normal(SR * 2) * 0.2).astype(np.float32)
-cdry, _ = run(nzc, dict(cb, DLY=0.0))
-c0, _ = run(nzc, dict(cb, CINT=(0 + 12) / 36.0, CBLEND=0.0)); c1, _ = run(nzc, dict(cb, CINT=(0 + 12) / 36.0, CBLEND=0.0, CHP=1.0))
-c2, _ = run(nzc, dict(cb, CINT=(0 + 12) / 36.0, CBLEND=0.0, CFILT=1.0))
-c0, c1, c2 = c0 - cdry, c1 - cdry, c2 - cdry
-lofr = lambda y: (lambda f, s_: np.sum(s_[f < 300] ** 2) / np.sum(s_ ** 2))(*spec(y[SR // 2:SR // 2 + 32768], n=32768))
-hifr = lambda y: (lambda f, s_: np.sum(s_[f > 3000] ** 2) / np.sum(s_ ** 2))(*spec(y[SR // 2:SR // 2 + 32768], n=32768))
-check('CRYSTAL: High Pass thins the low end of the wet', lofr(c1) < lofr(c0) / 2, f'{lofr(c0):.3f} -> {lofr(c1):.3f}')
-check('CRYSTAL: Filter darkens the repeats', hifr(c2) < hifr(c0) / 2, f'{hifr(c0):.3f} -> {hifr(c2):.3f}')
-fbd, _ = run(sine, dict(cb, DFB=1.0, CINT=1.0)); check('CRYSTAL: full feedback stays bounded', np.isfinite(fbd).all() and np.abs(fbd).max() < 1.0001)
-hm, _ = run(sine, dict(cb, DMODE=0.0)); check('TIME: Halo mode still works and differs from Crystal', not np.allclose(hm, run(sine, cb)[0], atol=1e-3))
-# Vibe
+# ---------------------------------------------------------------- Vibe
 vb = dict(TONE=1.0, GATE=0, HIZ=0, AMP=0.0, CAB=0.0, DRIVE=0.1)
 wn = (np.random.default_rng(4).standard_normal(SR * 2) * 0.1).astype(np.float32)
-v0, _ = run(wn, vb); v1, _ = run(wn, dict(vb, VIBE=1.0, VMIX=1.0)); v2, _ = run(wn, dict(vb, VIBE=1.0, VMIX=0.0)); v3, _ = run(wn, dict(vb, VIBE=1.0, VMIX=0.5))
+v0, _ = run(wn, vb); v1, _ = run(wn, dict(vb, VIBE=1.0))
 bandE = lambda y, lo, hi: (lambda f, s_: np.sum(s_[(f > lo) & (f < hi)] ** 2) / (np.sum(s_ ** 2) + 1e-12))(*spec(y[SR // 2:SR // 2 + 65536], n=65536))
 check('VIBE: radio filter removes lows and highs', bandE(v1, 0, 200) < bandE(v0, 0, 200) / 10 and bandE(v1, 6000, 20000) < bandE(v0, 6000, 20000) / 10, f'lows {10*np.log10(bandE(v1,0,200)/bandE(v0,0,200)):.0f} dB, highs {10*np.log10(bandE(v1,6000,20000)/bandE(v0,6000,20000)):.0f} dB')
-check('VIBE: Mix 0 brings the unaffected signal back', np.allclose(v2[SR // 2:], v0[SR // 2:], atol=2e-3))
-check('VIBE: Mix 50 % sits between', rms_db(v3[SR // 2:] - v0[SR // 2:]) < rms_db(v1[SR // 2:] - v0[SR // 2:]) and rms_db(v3[SR // 2:] - v0[SR // 2:]) > rms_db(v2[SR // 2:] - v0[SR // 2:]))
+check('VIBE: always fully wet (the dry noise is gone)', rms_db(v1[SR // 2:] - v0[SR // 2:]) > rms_db(v0[SR // 2:]) - 6)
+vt_ = lambda y: bandE(y, 3000, 20000) / (bandE(y, 300, 3000) + 1e-12)
+check('VIBE: tone is not treble spiky (little energy above 3 kHz)', vt_(v1) < 0.1, f'{10*np.log10(vt_(v1)+1e-12):.0f} dB above 3 kHz vs the mids')
 sil = np.zeros(SR * 4, np.float32)
-vs, _ = run(sil, dict(vb, VIBE=1.0, VMIX=1.0)); vo_, _ = run(sil, vb)
+vs, _ = run(sil, dict(vb, VIBE=1.0)); vo_, _ = run(sil, vb)
 check('VIBE: vinyl noise is there on silence, but quiet', -75 < rms_db(vs[SR:]) < -30 and rms_db(vo_[SR:]) < -100, f'{rms_db(vs[SR:]):.0f} dB')
+vk = [run(sil, dict(vb, VIBE=1.0, VTONE=t_))[0] for t_ in (0.0, 0.4, 1.0)]
+vkc = [(lambda f, s_: np.sum(f * s_ ** 2) / np.sum(s_ ** 2))(*spec(v_[SR:], n=65536)) for v_ in vk]
+check('VIBE: Tone sets how dark it is (scratches get brighter with Tone)', vkc[0] < vkc[1] < vkc[2], ' / '.join('%.0f Hz' % c for c in vkc))
+vwk = [run(wn, dict(vb, VIBE=1.0, VTONE=t_))[0] for t_ in (0.0, 1.0)]
+check('VIBE: Tone also darkens the radio itself', bandE(vwk[0], 2500, 20000) < bandE(vwk[1], 2500, 20000) / 2, f'{bandE(vwk[0],2500,20000):.4f} vs {bandE(vwk[1],2500,20000):.4f}')
+nzS = vs[SR:]; ns_f, ns_s = spec(nzS, n=65536)
+check('VIBE: scratches are dark (almost nothing above 4 kHz)', np.sum(ns_s[ns_f > 4000] ** 2) < 0.02 * np.sum(ns_s ** 2), f'{np.sum(ns_s[ns_f > 4000] ** 2) / np.sum(ns_s ** 2):.4f} of the energy above 4 kHz')
 check('VIBE: noise has pops (peaks well above the hiss)', np.abs(vs[SR:]).max() > 6 * np.sqrt(np.mean(vs[SR:] ** 2)), f'crest {np.abs(vs[SR:]).max() / np.sqrt(np.mean(vs[SR:] ** 2)):.1f}')
-vl, _ = run(wn, dict(vb, VIBE=1.0, VMIX=1.0)); check('VIBE: no level jump (radio about as loud as the signal)', abs(rms_db(vl[SR:]) - rms_db(v0[SR:])) < 12, f'{rms_db(vl[SR:]):.1f} vs {rms_db(v0[SR:]):.1f} dB')
+vl, _ = run(wn, dict(vb, VIBE=1.0)); check('VIBE: no level jump (radio about as loud as the signal)', abs(rms_db(vl[SR:]) - rms_db(v0[SR:])) < 12, f'{rms_db(vl[SR:]):.1f} vs {rms_db(v0[SR:]):.1f} dB')
 
 # ---------------------------------------------------------------- stability fuzz
 rr = np.random.default_rng(42); bad = 0; total = 0

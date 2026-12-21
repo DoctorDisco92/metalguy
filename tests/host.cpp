@@ -17,6 +17,12 @@ static iptr hostCb(AEffect*, i32 op, i32 index, iptr, void*, float opt)
     for (int k = 0; k < 3; ++k) if (op == 0 && index == tIdx[k]) { nAuto[k]++; lastAuto[k] = opt; }
     if (op == 0 && index != tIdx[0] && index != tIdx[1] && index != tIdx[2]) nOther++;
     if (op == 42) nUpdate++;
+    if (op == 7)   // audioMasterGetTime: a VstTimeInfo with the tempo from HOST_BPM (none when unset)
+    {
+        static unsigned char ti[96]; const char* e = getenv("HOST_BPM"); if (!e) return 0;
+        memset(ti, 0, sizeof ti); double bpm = atof(e); int fl = 1 << 10; memcpy(ti + 32, &bpm, 8); memcpy(ti + 84, &fl, 4);
+        return (iptr)ti;
+    }
     return 0;
 }
 
