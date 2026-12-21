@@ -8,10 +8,12 @@ CELL_W = 82                       # knob cell: 48 px knob, label above, value be
 KNOB_Y, KNOB = 24, 48             # knob top and size relative to the unit
 SW3, SW2, SWH, SWY = 46, 64, 30, 40
 ON = dict(x=UW - 92, y=28, w=76, h=40)
-# Algorithm colours: a mode name and the knobs that only act in that mode share a colour (NOCTURNE has no own knobs; the rest are shared)
-GATED_RGB, TERA_RGB = (255, 176, 40), (70, 220, 235)
-KEY_RGB = {'RGATE': GATED_RGB, 'RTIME': TERA_RGB, 'RFRZ': TERA_RGB}
-MODE_RGB = {'rgated': GATED_RGB, 'rtera': TERA_RGB}
+# Algorithm colours: a mode name and the knobs that only act in that mode share a colour (only TERA has knobs of its own, Time and Freeze; the rest are shared)
+TERA_RGB = (70, 220, 235)
+HALO_RGB, CRYSTAL_RGB = (255, 150, 70), (150, 205, 255)
+KEY_RGB = {'RTIME': TERA_RGB, 'RFRZ': TERA_RGB, 'HALO': HALO_RGB,
+           'CINT': CRYSTAL_RGB, 'CSLICE': CRYSTAL_RGB, 'CBLEND': CRYSTAL_RGB, 'CSMEAR': CRYSTAL_RGB, 'CHP': CRYSTAL_RGB, 'CFILT': CRYSTAL_RGB}
+MODE_RGB = {'rtera': TERA_RGB, 'dhalo': HALO_RGB, 'dcrystal': CRYSTAL_RGB, 'ssh': CRYSTAL_RGB, 'smd': CRYSTAL_RGB, 'slg': CRYSTAL_RGB}
 GAP, SEC = 6, 18                  # gap between items, extra gap at a section break
 
 K = lambda label, key, w=None: ('k', label, key, w)
@@ -28,11 +30,14 @@ UNITS = [
                 S('MID ENHANCE', 'FMIDPOS', ('pre', 'off', 'post')), S('LOW', 'FLOWB', ('classic', 'lowb')),
                 S('VOLTAGE', 'FVOLT', ('v9', 'v18')), S('GATE', 'FGATE', ('gof', 'glow', 'ghigh'))]),
     dict(id='chorus', title='CHORUS', theme='teal', foot='RAD', items=[K('RATE', 'RADRATE'), K('DEPTH', 'RADDEPTH'), K('MIX', 'RADMIX')]),
-    dict(id='time', title='TIME', theme='blue', foot='DLY', items=[K('TIME', 'DTIME'), K('LEVEL', 'DMIX'), K('FDBK', 'DFB'), K('HALO', 'HALO')]),
+    dict(id='time', title='TIME', theme='blue', foot='DLY', items=[S('MODE', 'DMODE', ('dhalo', 'dcrystal'), False),
+                K('TIME', 'DTIME', 66), K('LEVEL', 'DMIX', 66), K('FDBK', 'DFB', 66), K('HALO', 'HALO', 66), SEP,
+                K('INTERVAL', 'CINT', 66), S('SLICE', 'CSLICE', ('ssh', 'smd', 'slg')), K('BLEND', 'CBLEND', 66), K('SMEAR', 'CSMEAR', 66),
+                K('HI PASS', 'CHP', 66), K('FILTER', 'CFILT', 66)]),
     dict(id='space', title='SPACE', theme='black', foot='REV',
-         items=[S('MODE', 'RMODE', ('rnoct', 'rgated', 'rtera'), False),
+         items=[S('MODE', 'RMODE', ('rnoct', 'rplate', 'rtera'), False),
                 K('TONE', 'RTONE', 70), K('LEVEL', 'RMIX', 70), K('DECAY', 'RDECAY', 70), K('MOD', 'RMOD', 70), K('PRE-DLY', 'RPRE', 70), K('HPF', 'RHPF', 70), SEP,
-                K('GATE', 'RGATE', 70), K('TIME', 'RTIME', 70), T('FREEZE', 'RFRZ', 60)]),
+                K('TIME', 'RTIME', 70), T('FREEZE', 'RFRZ', 60)]),
 ]
 
 
