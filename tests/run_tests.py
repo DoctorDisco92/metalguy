@@ -387,7 +387,7 @@ t_ms = 40 * (900 / 40) ** 0.5
 def echo_pitch(st):
     y, _ = run(sine, dict(cb, CINT=(st + 12) / 36.0)); a0 = 2000 + int((t_ms / 1000 + 0.045) * SR)
     f, sp = spec(y[a0:a0 + 8192], n=8192); return f[np.argmax(sp)]
-for st, hz in ((0, 440), (12, 880), (-12, 220), (7, 659)):
+for st, hz in ((0, 440), (12, 880), (24, 1760), (-12, 220), (7, 659)):
     pk = echo_pitch(st)
     check(f'CRYSTAL: Interval {st:+d} st plays the echo at {hz} Hz', abs(pk - hz) < 0.06 * hz, f'{pk:.0f} Hz')
 y_b0, _ = run(sine, dict(cb, CINT=1.0, CBLEND=0.0)); a0 = 2000 + int((t_ms / 1000 + 0.045) * SR)
