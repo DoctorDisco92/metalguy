@@ -44,3 +44,8 @@ Needs clang + lld. `./build.sh` builds ARM32 and ARM64 `.so` files and a native 
 
 MIT licensed.
 
+## Windows VST3
+
+A 64-bit Windows VST3 build of the same engine is in `docs/VST3.md` (`./build_vst3.sh`, or the `-vst3-win64.zip` when a release has one).
+It has no editor window yet: the DAW shows its own parameter list.
+

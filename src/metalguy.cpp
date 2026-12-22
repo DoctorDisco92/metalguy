@@ -1262,18 +1262,20 @@ void loadProgram(Engine& e, int idx)
 // ===========================================================================
 // VST2 glue
 // ===========================================================================
-void paramDisplay(Engine& e, int i, char* out)
+// Text for normalized value v of parameter i (also used by the VST3 build)
+void paramText(int i, float v, char* out)
 {
-    const ParamSpec& s = kSpec[i]; const float p = plainOf(i, e.pv[i]);
+    const ParamSpec& s = kSpec[i]; const float p = plainOf(i, v);
     if (s.kind == K_BOOL) { cpy(out, p > 0.5f ? "ON" : "OFF", 24); return; }
     if (s.kind == K_CHOICE)
     {
         cpy(out, s.names[(int)p], 24); return;
     }
-    if (i == P_ORGATE && e.pv[i] < 0.005f) { cpy(out, "OFF", 24); return; }
+    if (i == P_ORGATE && v < 0.005f) { cpy(out, "OFF", 24); return; }
     char t[16]; fmtNum(t, p, s.dec, 0); cpy(out, t, 24);
     if (s.unit[0]) { cat(out, " ", 24); cat(out, s.unit, 24); }
 }
+void paramDisplay(Engine& e, int i, char* out) { paramText(i, e.pv[i], out); }
 
 inline void cpyBytes(void* d, const void* s, int n) { for (int i = 0; i < n; ++i) ((unsigned char*)d)[i] = ((const unsigned char*)s)[i]; }
 struct Instance { AEffect fx; Engine eng; bool used; HostCallback host; float sentFrame; bool syncPending; };
@@ -1290,7 +1292,9 @@ void reportAnim(AEffect* a)
     in.host(a, 0 /* audioMasterAutomate */, P_FRAME, 0, 0, v);
     in.host(a, 42 /* audioMasterUpdateDisplay */, 0, 0, 0, 0.f);
 }
+#ifndef MD_VST3
 Instance g_pool[4];
+#endif
 
 Engine& E(AEffect* a) { return ((Instance*)a->object)->eng; }
 
@@ -1372,6 +1376,7 @@ iptr dispatch(AEffect* a, i32 op, i32 index, iptr value, void* ptr, float opt)
 
 }  // namespace
 
+#ifndef MD_VST3
 MD_EXPORT AEffect* VSTPluginMain(HostCallback);
 MD_EXPORT AEffect* mdMain(HostCallback) __asm__("main");
 
@@ -1397,3 +1402,6 @@ MD_EXPORT AEffect* VSTPluginMain(HostCallback cb)
     return &f;
 }
 MD_EXPORT AEffect* mdMain(HostCallback cb) { return VSTPluginMain(cb); }
+#else
+#include "vst3.inc"
+#endif
