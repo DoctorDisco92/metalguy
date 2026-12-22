@@ -1376,7 +1376,9 @@ iptr dispatch(AEffect* a, i32 op, i32 index, iptr value, void* ptr, float opt)
 
 }  // namespace
 
-#ifndef MD_VST3
+#if defined(MD_LIB)
+// Linked into a host app (the iPad app): no plugin entry points, the app reaches the engine through ios/MetalGuy/Engine/mg_engine.h.
+#elif !defined(MD_VST3)
 MD_EXPORT AEffect* VSTPluginMain(HostCallback);
 MD_EXPORT AEffect* mdMain(HostCallback) __asm__("main");
 

@@ -1,0 +1,153 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+		DD21542F31C23BDD6A52DCFC /* Layout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E67A1FAD07D5BC0320592BF; };
+		F7DB7E496C60A5B41BF177BC /* Rig.swift in Sources */ = {isa = PBXBuildFile; fileRef = A157222B7B8C41F0F032D603; };
+		7AAA4DDF76B69C585FEFAFAE /* SkinView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B368C56CE2922BD8943F5F9; };
+		5B9AE20CEDB9FF093507AA7E /* AudioController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84C4F44AA5D7832897BDDF43; };
+		399C2EBB9C77992E8CBC96CD /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43B7935A82724D4F50A701E2; };
+		0D110127D91071B5B6800D2C /* MetalGuyApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DF1183CB07707400DCD84DD; };
+		4D49AE11A8CB2DF4B5B35EE9 /* mg_engine.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 331F1BBC48630A1CA28614DF; };
+		A8FFB8DFADC87ABB221D751E /* MGAudioUnit.mm in Sources */ = {isa = PBXBuildFile; fileRef = D1944AB2E2FCA320BD2BA219; };
+		4F34FB1B8544DA7051F72803 /* layout.json in Resources */ = {isa = PBXBuildFile; fileRef = 95FC7310DDAB2AC36778CA11; };
+		E186FD950230F2D3D934EAF3 /* skin in Resources */ = {isa = PBXBuildFile; fileRef = 3F99BDE4C324C096AB789338; };
+
+		F5BF48AA40CAD7891EB709FC /* MetalGuy.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MetalGuy.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2E67A1FAD07D5BC0320592BF /* Layout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Layout.swift; path = "MetalGuy/App/Layout.swift"; sourceTree = SOURCE_ROOT; };
+		A157222B7B8C41F0F032D603 /* Rig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Rig.swift; path = "MetalGuy/App/Rig.swift"; sourceTree = SOURCE_ROOT; };
+		3B368C56CE2922BD8943F5F9 /* SkinView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SkinView.swift; path = "MetalGuy/App/SkinView.swift"; sourceTree = SOURCE_ROOT; };
+		84C4F44AA5D7832897BDDF43 /* AudioController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AudioController.swift; path = "MetalGuy/App/AudioController.swift"; sourceTree = SOURCE_ROOT; };
+		43B7935A82724D4F50A701E2 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ContentView.swift; path = "MetalGuy/App/ContentView.swift"; sourceTree = SOURCE_ROOT; };
+		5DF1183CB07707400DCD84DD /* MetalGuyApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetalGuyApp.swift; path = "MetalGuy/App/MetalGuyApp.swift"; sourceTree = SOURCE_ROOT; };
+		331F1BBC48630A1CA28614DF /* mg_engine.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = mg_engine.cpp; path = "MetalGuy/Engine/mg_engine.cpp"; sourceTree = SOURCE_ROOT; };
+		D1944AB2E2FCA320BD2BA219 /* MGAudioUnit.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = MGAudioUnit.mm; path = "MetalGuy/Audio/MGAudioUnit.mm"; sourceTree = SOURCE_ROOT; };
+		89ADFA8FB35C9C553348814C /* mg_engine.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = mg_engine.h; path = "MetalGuy/Engine/mg_engine.h"; sourceTree = SOURCE_ROOT; };
+		E44EB252A7D11AEED3CC7236 /* MGAudioUnit.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MGAudioUnit.h; path = "MetalGuy/Audio/MGAudioUnit.h"; sourceTree = SOURCE_ROOT; };
+		A18449E45838FF6D5140DDF3 /* MetalGuy-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MetalGuy-Bridging-Header.h; path = "MetalGuy/MetalGuy-Bridging-Header.h"; sourceTree = SOURCE_ROOT; };
+		AF0F4CD5ED5A1EA9EFBEF5BF /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = "MetalGuy/Info.plist"; sourceTree = SOURCE_ROOT; };
+		95FC7310DDAB2AC36778CA11 /* layout.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = layout.json; path = "MetalGuy/Resources/layout.json"; sourceTree = SOURCE_ROOT; };
+		3F99BDE4C324C096AB789338 /* skin */ = {isa = PBXFileReference; lastKnownFileType = folder; name = skin; path = "MetalGuy/Resources/skin"; sourceTree = SOURCE_ROOT; };
+
+		4F6F5CC3FCCF73F75AE9CCF4 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		EE79BB3A790BB6C76F854E89 = {isa = PBXGroup; children = (B19911C44BD755AB4F173858, 3936A56E033FE156B0D38F79, ); sourceTree = "<group>"; };
+		B19911C44BD755AB4F173858 /* MetalGuy */ = {isa = PBXGroup; children = (2E67A1FAD07D5BC0320592BF, A157222B7B8C41F0F032D603, 3B368C56CE2922BD8943F5F9, 84C4F44AA5D7832897BDDF43, 43B7935A82724D4F50A701E2, 5DF1183CB07707400DCD84DD, 331F1BBC48630A1CA28614DF, D1944AB2E2FCA320BD2BA219, 89ADFA8FB35C9C553348814C, E44EB252A7D11AEED3CC7236, A18449E45838FF6D5140DDF3, AF0F4CD5ED5A1EA9EFBEF5BF, 95FC7310DDAB2AC36778CA11, 3F99BDE4C324C096AB789338, ); name = MetalGuy; sourceTree = "<group>"; };
+		3936A56E033FE156B0D38F79 /* Products */ = {isa = PBXGroup; children = (F5BF48AA40CAD7891EB709FC, ); name = Products; sourceTree = "<group>"; };
+		42AEFBAE01D2DFD981F7DA7D /* MetalGuy */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 075E36C1D7397A1EBCDC97EC;
+			buildPhases = (0F78FE532035D122ED352DBA, 4F6F5CC3FCCF73F75AE9CCF4, 943E4BBD9B51C81965501BA3, );
+			buildRules = ();
+			dependencies = ();
+			name = MetalGuy;
+			productName = MetalGuy;
+			productReference = F5BF48AA40CAD7891EB709FC;
+			productType = "com.apple.product-type.application";
+		};
+		46F86FAA6BBF9AC94A7E4595 /* Project object */ = {
+			isa = PBXProject;
+			attributes = { BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1500; LastUpgradeCheck = 1500; };
+			buildConfigurationList = 660F07F5912AE5806D5C961D;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base, );
+			mainGroup = EE79BB3A790BB6C76F854E89;
+			productRefGroup = 3936A56E033FE156B0D38F79;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (42AEFBAE01D2DFD981F7DA7D, );
+		};
+		943E4BBD9B51C81965501BA3 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (4F34FB1B8544DA7051F72803, E186FD950230F2D3D934EAF3, ); runOnlyForDeploymentPostprocessing = 0; };
+		0F78FE532035D122ED352DBA /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (DD21542F31C23BDD6A52DCFC, F7DB7E496C60A5B41BF177BC, 7AAA4DDF76B69C585FEFAFAE, 5B9AE20CEDB9FF093507AA7E, 399C2EBB9C77992E8CBC96CD, 0D110127D91071B5B6800D2C, 4D49AE11A8CB2DF4B5B35EE9, A8FFB8DFADC87ABB221D751E, ); runOnlyForDeploymentPostprocessing = 0; };
+		66114525389B738FC5BF3CF4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
+				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GCC_OPTIMIZATION_LEVEL = 3;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = "$(SRCROOT)/MetalGuy/Engine $(SRCROOT)/MetalGuy/Audio";
+				INFOPLIST_FILE = "MetalGuy/Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 2.2.0;
+				OTHER_CPLUSPLUSFLAGS = "$(inherited) -ffp-contract=fast -fno-math-errno";
+				PRODUCT_BUNDLE_IDENTIFIER = com.doctordisco.metalguy;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OBJC_BRIDGING_HEADER = "MetalGuy/MetalGuy-Bridging-Header.h";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Debug;
+		};
+		81CC6BFCB362C140FBE39C16 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+			};
+			name = Debug;
+		};
+		7C8EAC3C466A48CFBD3171C1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
+				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GCC_OPTIMIZATION_LEVEL = 3;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = "$(SRCROOT)/MetalGuy/Engine $(SRCROOT)/MetalGuy/Audio";
+				INFOPLIST_FILE = "MetalGuy/Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 2.2.0;
+				OTHER_CPLUSPLUSFLAGS = "$(inherited) -ffp-contract=fast -fno-math-errno";
+				PRODUCT_BUNDLE_IDENTIFIER = com.doctordisco.metalguy;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
+				SWIFT_OBJC_BRIDGING_HEADER = "MetalGuy/MetalGuy-Bridging-Header.h";
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Release;
+		};
+		4BEF1AFCFF00F5380F0B62EF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				ONLY_ACTIVE_ARCH = NO;
+				SDKROOT = iphoneos;
+			};
+			name = Release;
+		};
+		075E36C1D7397A1EBCDC97EC = {isa = XCConfigurationList; buildConfigurations = (66114525389B738FC5BF3CF4, 7C8EAC3C466A48CFBD3171C1, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		660F07F5912AE5806D5C961D = {isa = XCConfigurationList; buildConfigurations = (81CC6BFCB362C140FBE39C16, 4BEF1AFCFF00F5380F0B62EF, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+	};
+	rootObject = 46F86FAA6BBF9AC94A7E4595;
+}
